@@ -11,7 +11,8 @@ MiniaudioLibraryWrapper::MiniaudioLibraryWrapper(const LogCallback& logCallback,
     m_backend { nullptr },
     m_context {},
     m_log {},
-    m_device {} {
+    m_device {},
+    m_loopbackSilenceDevice {} {
 
     const auto backendResult { audio_driver::toBackend(audioDriver) };
 
@@ -43,6 +44,7 @@ MiniaudioLibraryWrapper::MiniaudioLibraryWrapper(const LogCallback& logCallback,
 
 MiniaudioLibraryWrapper::~MiniaudioLibraryWrapper() {
     ma_device_uninit(&m_device);
+    ma_device_uninit(&m_loopbackSilenceDevice);
 
     if (ma_context_uninit(&m_context) != MA_SUCCESS)
         m_logCallback(logger::makeLogEntry(logger::LogLevel::Error, "Miniaudio", "Failed to uninitialize miniaudio context"));
@@ -213,20 +215,64 @@ auto MiniaudioLibraryWrapper::openStream(const audio_stream_params::AudioStreamP
         return false;
     }
 
+    // Windows gives a loopback stream no audio while nothing plays on its device: a recording would skip the silence,
+    // and miniaudio would hand out the last frames before it only when something plays again. Playing silence on the
+    // device keeps the audio coming
+    if (deviceConfig.deviceType == ma_device_type_loopback) {
+        // In the format of the device, so that nothing is converted
+        ma_device_config silenceConfig { ma_device_config_init(ma_device_type_playback) };
+
+        silenceConfig.pContext           = &m_context;
+        silenceConfig.playback.pDeviceID = &loopbackDeviceId;
+        silenceConfig.playback.shareMode = ma_share_mode_shared;
+        // miniaudio fills the output with silence before calling it
+        silenceConfig.dataCallback       = [] (ma_device*, void*, const void*, ma_uint32) {};
+
+        if (ma_device_init(&silenceConfig, &m_loopbackSilenceDevice) != MA_SUCCESS) {
+            // Nothing stays open when opening fails
+            ma_device_uninit(&m_device);
+            return false;
+        }
+    }
+
     m_audioCallback = audioCallback;
     return true;
 }
 
 auto MiniaudioLibraryWrapper::closeStream() -> void {
     ma_device_uninit(&m_device);
+    ma_device_uninit(&m_loopbackSilenceDevice);
 }
 
 auto MiniaudioLibraryWrapper::startStream() -> bool {
-    return ma_device_start(&m_device) == MA_SUCCESS;
+    const auto isLoopback { ma_device_get_type(&m_device) == ma_device_type_loopback };
+
+    // The silence goes first, so that the loopback audio comes from the start
+    if (isLoopback and ma_device_start(&m_loopbackSilenceDevice) != MA_SUCCESS) {
+        return false;
+    }
+
+    if (ma_device_start(&m_device) != MA_SUCCESS) {
+        // Nothing keeps playing when starting fails
+        if (isLoopback) {
+            std::ignore = ma_device_stop(&m_loopbackSilenceDevice);
+        }
+
+        return false;
+    }
+
+    return true;
 }
 
 auto MiniaudioLibraryWrapper::stopStream() -> bool {
-    return ma_device_stop(&m_device) == MA_SUCCESS;
+    const auto isStopped { ma_device_stop(&m_device) == MA_SUCCESS };
+    auto isSilenceDeviceStopped { true };
+
+    if (ma_device_get_type(&m_device) == ma_device_type_loopback) {
+        isSilenceDeviceStopped = ma_device_stop(&m_loopbackSilenceDevice) == MA_SUCCESS;
+    }
+
+    return isStopped and isSilenceDeviceStopped;
 }
 
 auto MiniaudioLibraryWrapper::isStreamOpen() const -> bool {

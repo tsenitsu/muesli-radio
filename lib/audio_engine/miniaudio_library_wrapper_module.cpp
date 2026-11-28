@@ -49,6 +49,8 @@ private:
     ma_context m_context;
     ma_log  m_log;
     ma_device m_device;
+    // Plays silence on the device of a loopback stream, which gets no audio while nothing plays on it
+    ma_device m_loopbackSilenceDevice;
 };
 
 template<>
