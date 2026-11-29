@@ -111,8 +111,8 @@ TEST(RingAudioBuffer, enqueue_wraparound) {
     // write ptr = 6, read ptr = 6
 
     // Single enqueue of 4 frames spanning the boundary:
-    // chunk1 (frames 0-1 of input) → ring positions 6-7
-    // chunk2 (frames 2-3 of input) → ring positions 0-1  ← exercises enqueue wraparound
+    // frames 0-1 of input → ring positions 6-7
+    // frames 2-3 of input → ring positions 0-1  ← exercises enqueue wraparound
     constexpr std::array wrapInput { 100,200, 300,400, 500,600, 700,800 };
     const auto wrapBuffer { audio_buffer::makeAudioBuffer<int>(2, 4) };
     wrapBuffer->copyFromRawBuffer(wrapInput.data(), 2, 4, true);
@@ -130,6 +130,135 @@ TEST(RingAudioBuffer, enqueue_wraparound) {
     outputBuffer->writeToRawBuffer(outputSamples.data(), 2, 4, true);
 
     EXPECT_EQ(outputSamples, wrapInput);
+}
+
+TEST(RingAudioBuffer, enqueueAllOrNothing) {
+    // 2 channels, capacity 8 frames
+    ring_audio_buffer::RingAudioBuffer<int> rb {
+        audio_device::ChannelCount_t { 2 },
+        audio_stream_params::BufferLength_t { 8 }
+    };
+
+    constexpr std::array firstInput { 1,2, 3,4, 5,6, 7,8, 9,10, 11,12 };
+    const auto firstBuffer { audio_buffer::makeAudioBuffer<int>(2, 6) };
+    firstBuffer->copyFromRawBuffer(firstInput.data(), 2, 6, true);
+    ASSERT_TRUE(rb.enqueue(*firstBuffer));
+
+    // 4 frames don't fit in the 2 frames left: nothing must be written
+    constexpr std::array tooBigInput { 100,200, 300,400, 500,600, 700,800 };
+    const auto tooBigBuffer { audio_buffer::makeAudioBuffer<int>(2, 4) };
+    tooBigBuffer->copyFromRawBuffer(tooBigInput.data(), 2, 4, true);
+    EXPECT_FALSE(rb.enqueue(*tooBigBuffer));
+
+    // The 2 free frames are still there
+    constexpr std::array fittingInput { 13,14, 15,16 };
+    const auto fittingBuffer { audio_buffer::makeAudioBuffer<int>(2, 2) };
+    fittingBuffer->copyFromRawBuffer(fittingInput.data(), 2, 2, true);
+    ASSERT_TRUE(rb.enqueue(*fittingBuffer));
+
+    // The ring holds the first and the fitting buffer, and nothing from the one that failed
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<int>(0, 0) };
+    ASSERT_TRUE(rb.dequeue(*outputBuffer));
+    ASSERT_EQ(outputBuffer->bufferLength(), 8);
+
+    std::array<int, 16> outputSamples {};
+    outputBuffer->writeToRawBuffer(outputSamples.data(), 2, 8, true);
+
+    constexpr std::array expectedSamples { 1,2, 3,4, 5,6, 7,8, 9,10, 11,12, 13,14, 15,16 };
+    EXPECT_EQ(outputSamples, expectedSamples);
+}
+
+TEST(RingAudioBuffer, dequeueFrames) {
+    // 2 channels, capacity 8 frames
+    ring_audio_buffer::RingAudioBuffer<int> rb {
+        audio_device::ChannelCount_t { 2 },
+        audio_stream_params::BufferLength_t { 8 }
+    };
+
+    constexpr std::array input { 1,2, 3,4, 5,6, 7,8, 9,10, 11,12 };
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<int>(2, 6) };
+    inputBuffer->copyFromRawBuffer(input.data(), 2, 6, true);
+    ASSERT_TRUE(rb.enqueue(*inputBuffer));
+
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<int>(2, 4) };
+    std::array<int, 8> outputSamples {};
+
+    // 4 of the 6 frames: the other 2 stay in the ring
+    EXPECT_EQ(rb.dequeue(*outputBuffer, 4), 4);
+    outputBuffer->writeToRawBuffer(outputSamples.data(), 2, 4, true);
+    EXPECT_EQ(outputSamples, (std::array { 1,2, 3,4, 5,6, 7,8 }));
+
+    // Only 2 frames left: the other 2 requested frames are silence
+    EXPECT_EQ(rb.dequeue(*outputBuffer, 4), 2);
+    outputBuffer->writeToRawBuffer(outputSamples.data(), 2, 4, true);
+    EXPECT_EQ(outputSamples, (std::array { 9,10, 11,12, 0,0, 0,0 }));
+
+    // Empty ring: nothing read, and the buffer was never resized
+    EXPECT_EQ(rb.dequeue(*outputBuffer, 4), 0);
+    EXPECT_EQ(outputBuffer->numberOfChannels(), 2);
+    EXPECT_EQ(outputBuffer->bufferLength(), 4);
+}
+
+TEST(RingAudioBuffer, dequeueFramesWraparound) {
+    // 2 channels, capacity 8 frames
+    ring_audio_buffer::RingAudioBuffer<int> rb {
+        audio_device::ChannelCount_t { 2 },
+        audio_stream_params::BufferLength_t { 8 }
+    };
+
+    // Move the read and write positions to 6
+    const auto firstBuffer { audio_buffer::makeAudioBuffer<int>(2, 6) };
+    ASSERT_TRUE(rb.enqueue(*firstBuffer));
+    const auto discardBuffer { audio_buffer::makeAudioBuffer<int>(0, 0) };
+    ASSERT_TRUE(rb.dequeue(*discardBuffer));
+
+    // Two writes: ring positions 6-7, then 0-1
+    constexpr std::array endInput { 100,200, 300,400 };
+    const auto endBuffer { audio_buffer::makeAudioBuffer<int>(2, 2) };
+    endBuffer->copyFromRawBuffer(endInput.data(), 2, 2, true);
+    ASSERT_TRUE(rb.enqueue(*endBuffer));
+
+    constexpr std::array startInput { 500,600, 700,800 };
+    const auto startBuffer { audio_buffer::makeAudioBuffer<int>(2, 2) };
+    startBuffer->copyFromRawBuffer(startInput.data(), 2, 2, true);
+    ASSERT_TRUE(rb.enqueue(*startBuffer));
+
+    // One read across the end of the ring
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<int>(2, 4) };
+    EXPECT_EQ(rb.dequeue(*outputBuffer, 4), 4);
+
+    std::array<int, 8> outputSamples {};
+    outputBuffer->writeToRawBuffer(outputSamples.data(), 2, 4, true);
+    EXPECT_EQ(outputSamples, (std::array { 100,200, 300,400, 500,600, 700,800 }));
+}
+
+TEST(RingAudioBuffer, dequeueFramesLeavesRestOfBuffer) {
+    // 2 channels, capacity 8 frames
+    ring_audio_buffer::RingAudioBuffer<int> rb {
+        audio_device::ChannelCount_t { 2 },
+        audio_stream_params::BufferLength_t { 8 }
+    };
+
+    constexpr std::array input { 1,2, 3,4, 5,6, 7,8, 9,10, 11,12 };
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<int>(2, 6) };
+    inputBuffer->copyFromRawBuffer(input.data(), 2, 6, true);
+    ASSERT_TRUE(rb.enqueue(*inputBuffer));
+
+    // A 4-frame buffer filled with -1, of which only the first 2 frames are requested
+    constexpr std::array marker { -1,-1, -1,-1, -1,-1, -1,-1 };
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<int>(2, 4) };
+    outputBuffer->copyFromRawBuffer(marker.data(), 2, 4, true);
+
+    EXPECT_EQ(rb.dequeue(*outputBuffer, 2), 2);
+
+    std::array<int, 8> outputSamples {};
+    outputBuffer->writeToRawBuffer(outputSamples.data(), 2, 4, true);
+    EXPECT_EQ(outputSamples, (std::array { 1,2, 3,4, -1,-1, -1,-1 }));
+
+    // Asking for more than the buffer holds reads only what fits
+    EXPECT_EQ(rb.dequeue(*outputBuffer, 10), 4);
+    outputBuffer->writeToRawBuffer(outputSamples.data(), 2, 4, true);
+    EXPECT_EQ(outputSamples, (std::array { 5,6, 7,8, 9,10, 11,12 }));
 }
 
 TEST(RingAudioBuffer, reset) {

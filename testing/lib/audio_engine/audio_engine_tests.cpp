@@ -447,3 +447,130 @@ TEST_F(AudioEngineTest, process) {
         EXPECT_NEAR(rawOutputRingAudioBuffer[i], expectedOutputRingAudioBuffer[i], std::numeric_limits<float>::epsilon());
     }
 }
+
+// Compares sample by sample and reports only the first difference, instead of thousands of failures
+auto expectSamples(const std::vector<float>& actual, const std::vector<float>& expected) -> void {
+    ASSERT_EQ(actual.size(), expected.size());
+
+    const auto [actualItr, expectedItr] { std::ranges::mismatch(actual, expected, [] (const float actualSample, const float expectedSample) {
+        return std::abs(actualSample - expectedSample) <= 1e-6f;
+    }) };
+
+    EXPECT_TRUE(actualItr == std::ranges::end(actual)) << "First difference at sample " << std::ranges::distance(std::ranges::begin(actual), actualItr)
+                                                       << ": " << *actualItr << " instead of " << *expectedItr;
+}
+
+// Regression test for the engine refactoring: a known signal goes in through the audio callback, as a device
+// would send it, and the device output and the WAV files the recorders write must match it. When the code
+// changes, keep the signal and the expected results: only the setup and the recording calls should need updating
+TEST_F(AudioEngineTest, recordsKnownSignal) {
+    auto& wrapper { static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper) };
+    audio_library_wrapper::AudioCallback audioCallback {};
+
+    EXPECT_CALL(wrapper, isStreamOpen).WillRepeatedly(testing::Return(true));
+    EXPECT_CALL(wrapper, isStreamRunning).WillRepeatedly(testing::Return(true));
+    EXPECT_CALL(wrapper, startStream).WillRepeatedly(testing::Return(true));
+    EXPECT_CALL(wrapper, stopStream).WillRepeatedly(testing::Return(true));
+    EXPECT_CALL(wrapper, closeStream).Times(testing::AnyNumber());
+
+    // Keeps the callback the engine hands to the device, to drive the engine the way a device does
+    EXPECT_CALL(wrapper, openStream(testing::_, testing::_))
+        .WillRepeatedly([&audioCallback] (const audio_stream_params::AudioStreamParams&, const audio_library_wrapper::AudioCallback& callback) {
+            audioCallback = callback;
+            return true;
+        });
+
+    constexpr auto kBlockLength { audio_stream_params::BufferLength_t { 1024 } };
+    constexpr auto kBlockCount { std::size_t { 8 } };
+
+    m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
+
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, kBlockLength, 44100), (std::expected<void, std::string> {}));
+    ASSERT_TRUE(static_cast<bool>(audioCallback));
+
+    // Mic (input 0) at half gain and Music (input 1) at a quarter, both mixed into Program (outputs 0/1)
+    const auto& mixer { m_audioEngineMock.audioMixer() };
+    const audio_mixer::ChannelRouting programRouting { audio_mixer::Routing_t { 0 }, audio_mixer::Routing_t { 1 } };
+
+    mixer->inputName("Mic", 0);
+    mixer->inputRouting(std::make_pair(audio_mixer::ChannelRouting { audio_mixer::Routing_t { 0 } }, programRouting), 0);
+    mixer->inputGain(0.5f, 0);
+
+    mixer->inputName("Music", 1);
+    mixer->inputRouting(std::make_pair(audio_mixer::ChannelRouting { audio_mixer::Routing_t { 1 } }, programRouting), 1);
+    mixer->inputGain(0.25f, 1);
+
+    mixer->outputName("Program", 0);
+    mixer->outputRouting(programRouting, 0);
+
+    const auto recordingPath { std::filesystem::temp_directory_path() / "muesli-radio-recording-test" };
+    std::ignore = std::filesystem::remove_all(recordingPath);
+    ASSERT_TRUE(std::filesystem::create_directories(recordingPath));
+
+    ASSERT_EQ(m_audioEngineMock.startRecording(audio_format::AudioFormat::Float32, recordingPath), (std::expected<void, std::string> {}));
+
+    // A saw on the mic and a slower ramp on the music, so a swapped or missing channel shows
+    const auto micSample { [] (const std::size_t frame) { return static_cast<float>(frame % 64) / 64.0f - 0.5f; } };
+    const auto musicSample { [] (const std::size_t frame) { return static_cast<float>(frame % 50) / 100.0f; } };
+
+    std::vector<float> expectedMic {};
+    std::vector<float> expectedMusic {};
+    std::vector<float> expectedProgram {};  // interleaved stereo
+    std::vector<float> deviceOutput {};     // interleaved stereo: what the speakers get
+
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<float>(2, kBlockLength) };
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<float>(2, kBlockLength) };
+
+    for (std::size_t block { 0 }; block < kBlockCount; ++block) {
+        const auto mic { inputBuffer->view(0).m_leftMono };
+        const auto music { inputBuffer->view(1).m_leftMono };
+
+        for (std::size_t i { 0 }; i < kBlockLength; ++i) {
+            const auto frame { block * kBlockLength + i };
+
+            mic[i] = micSample(frame);
+            music[i] = musicSample(frame);
+
+            expectedMic.push_back(mic[i]);
+            expectedMusic.push_back(music[i]);
+
+            const auto program { 0.5f * mic[i] + 0.25f * music[i] };
+            expectedProgram.push_back(program);
+            expectedProgram.push_back(program);
+        }
+
+        // The device layer clears the output before every callback
+        outputBuffer->clear();
+        audioCallback(*inputBuffer, *outputBuffer);
+
+        const auto left { outputBuffer->view(0).m_leftMono };
+        const auto right { outputBuffer->view(1).m_leftMono };
+
+        for (std::size_t i { 0 }; i < kBlockLength; ++i) {
+            deviceOutput.push_back(left[i]);
+            deviceOutput.push_back(right[i]);
+        }
+    }
+
+    // Writes what was recorded to the files, then closes them
+    EXPECT_TRUE(m_audioEngineMock.write());
+    m_audioEngineMock.stopRecording();
+    m_audioEngineMock.finalizeRecording();
+
+    expectSamples(deviceOutput, expectedProgram);
+
+    const auto micFile { test_helpers::readWavFile(recordingPath / "Mic.wav") };
+    ASSERT_TRUE(micFile.has_value()) << micFile.error();
+    expectSamples(micFile.value(), expectedMic);
+
+    const auto musicFile { test_helpers::readWavFile(recordingPath / "Music.wav") };
+    ASSERT_TRUE(musicFile.has_value()) << musicFile.error();
+    expectSamples(musicFile.value(), expectedMusic);
+
+    const auto programFile { test_helpers::readWavFile(recordingPath / "Program.wav") };
+    ASSERT_TRUE(programFile.has_value()) << programFile.error();
+    expectSamples(programFile.value(), expectedProgram);
+
+    std::ignore = std::filesystem::remove_all(recordingPath);
+}

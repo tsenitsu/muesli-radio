@@ -39,6 +39,7 @@ public:
     RingAudioBuffer(RingAudioBuffer&&) = delete;
     RingAudioBuffer& operator=(RingAudioBuffer&&) = delete;
 
+    // All or nothing: writes the whole buffer when it fits, otherwise writes nothing and returns false
     template <typename G> requires std::same_as<T, G>
     [[nodiscard]] auto enqueue(const audio_buffer::AudioBuffer<G>& buffer) -> bool {
         const auto totalFrames { buffer.bufferLength() };
@@ -51,36 +52,25 @@ public:
             return false;
         }
 
-        auto remaining { totalFrames };
-        auto offset { audio_stream_params::BufferLength_t { 0 } };  // offset in the source buffer
+        void* writePtr { nullptr };
 
-        while (remaining > 0) {
-            void* writePtr { nullptr };
-            const auto framesToWrite { remaining };
+        // miniaudio maps one contiguous block, clamped to the free space, and on unmap copies whatever
+        // runs past the end of the ring to its start: when the buffer fits, one map covers all of it
+        const auto framesMapped { ma_audio_ring_buffer_map_produce(&m_rb, totalFrames, &writePtr) };
 
-            // Try to map the next contiguous block
-            auto framesMapped { ma_audio_ring_buffer_map_produce(&m_rb, framesToWrite, &writePtr) };
-            if (framesMapped == 0) {
-                // No space left – we might have partially written data already.
-                // Since we commit immediately after writing, we cannot roll back.
-                // For simplicity, return false; caller should retry.
-                return false;
-            }
-
-            // Write the mapped frames
-            buffer.writeToRawBuffer(static_cast<G*>(writePtr), buffer.numberOfChannels(),
-                                    framesMapped, true, offset);
-
-            // Commit the write
-            ma_audio_ring_buffer_unmap_produce(&m_rb, framesMapped);
-
-            remaining -= framesMapped;
-            offset    += framesMapped;
+        if (framesMapped != totalFrames) {
+            // Not enough free space: commit nothing, as ma_audio_ring_buffer_write_pcm_frames does
+            ma_audio_ring_buffer_unmap_produce(&m_rb, 0);
+            return false;
         }
+
+        buffer.writeToRawBuffer(static_cast<G*>(writePtr), buffer.numberOfChannels(), totalFrames, true);
+        ma_audio_ring_buffer_unmap_produce(&m_rb, totalFrames);
 
         return true;
     }
 
+    // Reads everything in the ring and resizes buffer to fit: not for the audio callback
     template <typename G> requires std::same_as<T, G>
     [[nodiscard]] auto dequeue(audio_buffer::AudioBuffer<G>& buffer) -> bool {
         auto availableFrames { audio_stream_params::BufferLength_t { 0 } };
@@ -119,6 +109,37 @@ public:
         }
 
         return true;
+    }
+
+    // For the audio callback: reads up to frames frames (samples per channel) into the start of buffer without
+    // resizing it. When the ring holds fewer, the rest of the requested frames are set to silence.
+    // Returns the number of frames read from the ring
+    template <typename G> requires std::same_as<T, G>
+    [[nodiscard]] auto dequeue(audio_buffer::AudioBuffer<G>& buffer, const audio_stream_params::BufferLength_t frames) -> audio_stream_params::BufferLength_t {
+        if (not isAudioBufferCompatible(buffer.numberOfChannels())) {
+            return 0;
+        }
+
+        // Never more than the buffer can hold
+        const auto framesToRead { std::min(frames, buffer.bufferLength()) };
+
+        void* readPtr { nullptr };
+
+        // miniaudio maps one contiguous block, clamped to what the ring holds, even across the end of the ring
+        const auto framesRead { ma_audio_ring_buffer_map_consume(&m_rb, framesToRead, &readPtr) };
+
+        if (framesRead > 0) {
+            buffer.copyFromRawBuffer(static_cast<const G*>(readPtr), buffer.numberOfChannels(), framesRead, true);
+        }
+
+        ma_audio_ring_buffer_unmap_consume(&m_rb, framesRead);
+
+        // Silence for the frames the ring could not provide
+        for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < m_channels; ++channel) {
+            std::ranges::fill(buffer.view(channel).m_leftMono.subspan(framesRead, framesToRead - framesRead), static_cast<G>(0));
+        }
+
+        return framesRead;
     }
 
     auto reset() -> void {
