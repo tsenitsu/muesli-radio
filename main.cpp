@@ -14,6 +14,12 @@ import main_window;
 import ui_manager;
 using namespace ui;
 
+// Each manager runs its tasks on a scheduler thread of its own, one after the other. The UI has a thread of its own
+constexpr auto AUDIO_ENGINE_THREAD_ID { 0u };
+constexpr auto AUDIO_RECORDER_THREAD_ID { 1u };
+constexpr auto LOGGER_THREAD_ID { 2u };
+constexpr auto NUMBER_OF_THREADS { 3u };
+
 auto main() -> int {
     std::expected<managers::AudioEngineManager*, std::string> result { nullptr };
 
@@ -23,7 +29,7 @@ auto main() -> int {
     // Destroyed before the engine manager it records from
     std::unique_ptr<managers::AudioRecorderManager> audioRecorderManager { nullptr };
 
-    if (auto asyncTaskSchedulerResult { makeAsyncTaskScheduler(4) }; not asyncTaskSchedulerResult.has_value()) {
+    if (auto asyncTaskSchedulerResult { makeAsyncTaskScheduler(NUMBER_OF_THREADS) }; not asyncTaskSchedulerResult.has_value()) {
         result = std::unexpected { asyncTaskSchedulerResult.error() };
     } else {
         asyncTaskScheduler.swap(asyncTaskSchedulerResult.value());
@@ -31,7 +37,7 @@ auto main() -> int {
 
 
     if (result.has_value()) {
-        if (auto loggerManagerResult  { managers::makeLoggerManager(*asyncTaskScheduler) }; not loggerManagerResult.has_value()) {
+        if (auto loggerManagerResult  { managers::makeLoggerManager(*asyncTaskScheduler, LOGGER_THREAD_ID) }; not loggerManagerResult.has_value()) {
             result = std::unexpected { std::move(loggerManagerResult.error()) };
         } else {
             loggerManager.swap(loggerManagerResult.value());
@@ -39,7 +45,7 @@ auto main() -> int {
 
         if (result.has_value()) {
             auto audioEngineManagerResult { managers::makeAudioEngineManager(
-                *asyncTaskScheduler, *loggerManager
+                *asyncTaskScheduler, AUDIO_ENGINE_THREAD_ID, *loggerManager
             ) };
 
             if (not audioEngineManagerResult.has_value()) {
@@ -51,7 +57,7 @@ auto main() -> int {
         }
 
         if (result.has_value()) {
-            if (auto audioRecorderManagerResult { managers::makeAudioRecorderManager(*asyncTaskScheduler, *audioEngineManager) };
+            if (auto audioRecorderManagerResult { managers::makeAudioRecorderManager(*asyncTaskScheduler, AUDIO_RECORDER_THREAD_ID, *audioEngineManager) };
                 not audioRecorderManagerResult.has_value()) {
                 result = std::unexpected { std::move(audioRecorderManagerResult.error()) };
             } else {

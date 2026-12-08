@@ -32,86 +32,120 @@ auto makeTask(std::function<void()> body) -> std::unique_ptr<CallbackTask> {
 
 struct TestableTaskManager : TaskManager {
     using TaskManager::TaskManager;
+    using TaskManager::enqueue;
     using TaskManager::waitForAllTasks;
 };
+
+// The OS thread that runs the tasks of manager
+auto threadOf(TestableTaskManager& manager) -> std::thread::id {
+    std::thread::id id;
+    auto task = makeTask([&id] { id = std::this_thread::get_id(); });
+    const auto dependency = task->dependency();
+
+    manager.enqueueTasks(std::move(task));
+    dependency.wait();
+    return id;
+}
 
 class TaskManagerTest : public testing::Test {
 protected:
     static constexpr unsigned int threads = 4;
+    static constexpr unsigned int managerThread = 2;
 
     TaskManagerTest()
      :  scheduler { makeAsyncTaskScheduler(threads).value() },
-        manager { *scheduler } {}
+        manager { *scheduler, managerThread } {}
 
     // Tasks capture test locals by reference, so none may outlive the test body
     auto TearDown() -> void override { manager.waitForAllTasks(); }
-
-    // The OS thread that executes worker index
-    auto threadOf(unsigned int index) -> std::thread::id {
-        std::thread::id id;
-        auto task = makeTask([&id] { id = std::this_thread::get_id(); });
-        const auto dependency = task->dependency();
-
-        manager.enqueueTasks(index, std::move(task));
-        dependency.wait();
-        return id;
-    }
 
     std::unique_ptr<AsyncTaskScheduler> scheduler;
     TestableTaskManager manager;
 };
 
-TEST_F(TaskManagerTest, EachIndexMapsToItsOwnStableThread) {
-    std::set<std::thread::id> distinct;
-    for (unsigned int i = 0; i < threads; ++i) {
-        const auto first = threadOf(i);
-        EXPECT_EQ(threadOf(i), first);
-        distinct.insert(first);
-    }
-    EXPECT_EQ(distinct.size(), threads);
-}
-
-TEST_F(TaskManagerTest, PinnedTasksRunOnTheRequestedThread) {
-    const auto expected = threadOf(2);
+TEST_F(TaskManagerTest, EveryTaskRunsOnTheManagersThread) {
+    const auto expected = threadOf(manager);
 
     std::vector<std::thread::id> ids(50);
     for (auto& id : ids)
-        manager.enqueueTasks(2u, makeTask([&id] { id = std::this_thread::get_id(); }));
+        manager.enqueueTasks(makeTask([&id] { id = std::this_thread::get_id(); }));
+
+    // Several tasks in one call too
+    std::array<std::thread::id, 4> sameCallIds {};
+    auto record = [&sameCallIds](const std::size_t i) {
+        return makeTask([&sameCallIds, i] { sameCallIds[i] = std::this_thread::get_id(); });
+    };
+    manager.enqueueTasks(record(0), record(1), record(2), record(3));
     manager.waitForAllTasks();
 
     for (const auto& id : ids)
         EXPECT_EQ(id, expected);
+
+    for (const auto& id : sameCallIds)
+        EXPECT_EQ(id, expected);
 }
 
-TEST_F(TaskManagerTest, OutOfRangeIndexFallsBackToRandomAndLosesNoTasks) {
-    std::atomic<int> counter { 0 };
-    auto count = [&counter] { return makeTask([&counter] { ++counter; }); };
+TEST_F(TaskManagerTest, ManagersOnDifferentThreadsNeverShareOne) {
+    TestableTaskManager other { *scheduler, managerThread + 1 };
+    TestableTaskManager sameThread { *scheduler, managerThread };
 
-    manager.enqueueTasks(threads, count(), count());
-    manager.enqueueTasks(std::numeric_limits<unsigned int>::max(), count());
-    manager.waitForAllTasks();
-
-    EXPECT_EQ(counter, 3);
+    const auto managerId = threadOf(manager);
+    EXPECT_NE(threadOf(other), managerId);
+    EXPECT_EQ(threadOf(sameThread), managerId);
 }
 
-TEST_F(TaskManagerTest, RandomModeDrawsAThreadPerTask) {
-    constexpr std::size_t calls = 100;
-    std::vector<std::array<std::thread::id, 4>> ids(calls);
-
-    for (auto& slots : ids) {
-        auto record = [&slots](const std::size_t i) {
-            return makeTask([&slots, i] { slots[i] = std::this_thread::get_id(); });
-        };
-        manager.enqueueTasks(record(0), record(1), record(2), record(3));
-    }
+TEST_F(TaskManagerTest, TasksRunInTheOrderTheyWereEnqueued) {
+    // Only the manager's thread touches order, one task at a time
+    std::vector<int> order {};
+    for (int i = 0; i < 100; ++i)
+        manager.enqueueTasks(makeTask([&order, i] { order.push_back(i); }));
     manager.waitForAllTasks();
 
-    // A call that shared one draw between its tasks would give a uniform row.
-    // Chance that all 100 rows are uniform by luck: (1/64)^100.
-    const bool anyRowMixed = std::ranges::any_of(ids, [](const auto& slots) {
-        return std::ranges::adjacent_find(slots, std::not_equal_to<>{}) != slots.end();
+    ASSERT_EQ(order.size(), 100u);
+    EXPECT_TRUE(std::ranges::is_sorted(order));
+}
+
+TEST_F(TaskManagerTest, EnqueueReturnsWhatTheCallReturns) {
+    EXPECT_EQ(manager.enqueue([] { return 42; }).get(), 42);
+    EXPECT_EQ(manager.enqueue([] { return std::this_thread::get_id(); }).get(), threadOf(manager));
+
+    bool ran = false;
+    manager.enqueue([&ran] { ran = true; }).get();
+    EXPECT_TRUE(ran);
+}
+
+TEST_F(TaskManagerTest, EnqueuePassesOnWhatTheCallThrows) {
+    bool fail = true;
+    const auto result = manager.enqueue([fail] {
+        if (fail)
+            throw std::runtime_error { "failed" };
+
+        return 0;
     });
-    EXPECT_TRUE(anyRowMixed);
+
+    EXPECT_THROW(std::ignore = result.get(), std::runtime_error);
+}
+
+TEST_F(TaskManagerTest, EnqueuePassesOnWhatAVoidCallThrows) {
+    bool fail = true;
+    const auto result = manager.enqueue([fail] {
+        if (fail)
+            throw std::runtime_error { "failed" };
+    });
+
+    EXPECT_THROW(result.get(), std::runtime_error);
+}
+
+TEST_F(TaskManagerTest, ThreadOutOfRangeIsRejected) {
+    const auto makeManagerOn = [this](const unsigned int threadId) {
+        [[maybe_unused]] const TestableTaskManager outOfRange(*scheduler, threadId);
+    };
+
+    EXPECT_THROW(makeManagerOn(threads), std::out_of_range);
+    EXPECT_THROW(makeManagerOn(std::numeric_limits<unsigned int>::max()), std::out_of_range);
+
+    EXPECT_FALSE(makeTaskManager(*scheduler, threads).has_value());
+    EXPECT_TRUE(makeTaskManager(*scheduler, threads - 1).has_value());
 }
 
 TEST_F(TaskManagerTest, WaitForAllTasksBlocksUntilTasksFinish) {
@@ -133,13 +167,9 @@ TEST_F(TaskManagerTest, ConcurrentEnqueueFromManyThreadsRunsEveryTask) {
     {
         std::vector<std::jthread> workers;
         for (int p = 0; p < producers; ++p) {
-            workers.emplace_back([&, p] {
-                for (int i = 0; i < perProducer; ++i) {
-                    if (i % 2 == 0)
-                        manager.enqueueTasks(makeTask([&counter] { ++counter; }));
-                    else
-                        manager.enqueueTasks(static_cast<unsigned int>(p) % threads, makeTask([&counter] { ++counter; }));
-                }
+            workers.emplace_back([&] {
+                for (int i = 0; i < perProducer; ++i)
+                    manager.enqueueTasks(makeTask([&counter] { ++counter; }));
             });
         }
     } // jthreads join here

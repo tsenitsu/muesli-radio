@@ -12,7 +12,7 @@ namespace managers {
 
 export class LoggerManager final: public ats::TaskManager {
 public:
-    explicit LoggerManager(ats::AsyncTaskScheduler& scheduler);
+    LoggerManager(ats::AsyncTaskScheduler& scheduler, unsigned int threadId);
     ~LoggerManager() override;
 
     auto enqueueLogEntry(std::optional<logger::LogEntry> entry) -> void;
@@ -27,6 +27,6 @@ private:
     std::atomic_bool m_loggingEnabled;
 };
 
-export [[nodiscard]] auto makeLoggerManager(ats::AsyncTaskScheduler& scheduler) -> std::expected<std::unique_ptr<LoggerManager>, std::string>;
+export [[nodiscard]] auto makeLoggerManager(ats::AsyncTaskScheduler& scheduler, unsigned int threadId) -> std::expected<std::unique_ptr<LoggerManager>, std::string>;
 
 }

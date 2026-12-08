@@ -16,7 +16,9 @@ public:
 private:
     auto executeTasks(const std::stop_token& stopHandle) -> void;
 
+    // Enqueued, and not taken by the executor thread yet: guarded by m_taskAccess
     std::vector<std::unique_ptr<AsyncTask>> m_tasks;
+    // Taken by the executor thread, which runs them every round until they are done: only that thread touches them
     std::vector<std::unique_ptr<AsyncTask>> m_pendingTasks;
     std::mutex m_taskAccess;
     std::condition_variable_any m_taskAvailable;

@@ -104,7 +104,7 @@ auto UiManager::setupDriverDropdown(std::pair<int, std::string> defaultDriver) -
             );
         },
         [this](const unsigned int id, std::string_view) {
-            m_audioRecorderManager->stopRecording();
+            m_audioRecorderManager->stopRecording().get();
 
             if (auto taskResult { m_audioEngineManager->audioDriver(audio_engine::audio_driver::availableAudioDrivers[id]).get() };
                 not taskResult.has_value()) {
@@ -266,7 +266,7 @@ auto UiManager::setupOpenDevicesButton() -> void {
             localOutputRoutingList = audio_engine::audio_mixer::makeStereoRoutingList(0);
         }
 
-        m_audioRecorderManager->stopRecording();
+        m_audioRecorderManager->stopRecording().get();
 
         auto taskResult { m_audioEngineManager->startStream(
             std::move(inputDeviceName),
@@ -414,7 +414,7 @@ auto UiManager::setupRecordingToggle() const -> void {
         if (toggleOn) {
             if (auto taskResult { m_audioRecorderManager->startRecording(
                     audio_engine::audio_format::availableRecordingFormats[m_selectedSampleFormatIndex.value()],
-                    m_selectedFolder) };
+                    m_selectedFolder).get() };
                 not taskResult.has_value()) {
                 m_mainWindow->postToast(taskResult.error());
                 return false;
@@ -424,7 +424,7 @@ auto UiManager::setupRecordingToggle() const -> void {
             return true;
         }
 
-        m_audioRecorderManager->stopRecording();
+        m_audioRecorderManager->stopRecording().get();
         m_mainWindow->enableControls(true);
         m_mainWindow->postToast("Recording stopped");
         return true;

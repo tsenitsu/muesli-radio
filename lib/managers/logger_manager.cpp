@@ -25,8 +25,8 @@ ats::ResumableTask<void> writeLog(std::chrono::milliseconds triggerInterval, Log
     }
 }
 
-LoggerManager::LoggerManager(ats::AsyncTaskScheduler &scheduler)
- :  TaskManager { scheduler },
+LoggerManager::LoggerManager(ats::AsyncTaskScheduler &scheduler, const unsigned int threadId)
+ :  TaskManager { scheduler, threadId },
     m_logger { nullptr },
     m_logEntriesMutex {},
     m_logEntries {},
@@ -84,9 +84,9 @@ auto LoggerManager::isLoggingEnabled() const -> bool {
     return m_loggingEnabled.load(std::memory_order_acquire);
 }
 
-auto makeLoggerManager(ats::AsyncTaskScheduler& scheduler) -> std::expected<std::unique_ptr<LoggerManager>, std::string> {
+auto makeLoggerManager(ats::AsyncTaskScheduler& scheduler, const unsigned int threadId) -> std::expected<std::unique_ptr<LoggerManager>, std::string> {
     try {
-        return std::make_unique<LoggerManager>(scheduler);
+        return std::make_unique<LoggerManager>(scheduler, threadId);
     } catch (const std::exception& e) {
         return std::unexpected { std::string { e.what() } };
     }

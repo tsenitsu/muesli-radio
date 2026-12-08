@@ -7,18 +7,20 @@ namespace managers {
 
 namespace {
 
-// Writes what the ring receives every interval until isRecording turns false, then one last time.
-// firstOutputChannel is where the output channels start among the ring's channels
+// Writes what the ring receives every interval, as long as recordingInProgress is recordingId: the task that ends the
+// recording writes what is left, and the ring and the recorders go with it. firstOutputChannel is where the output channels
+// start among the ring's channels
 ats::ResumableTask<void> writeRecording(const std::chrono::milliseconds interval,
                                         ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer,
                                         const ae::audio_recorder::AudioRecorder* inputRecorder,
                                         const ae::audio_recorder::AudioRecorder* outputRecorder,
                                         const ae::audio_device::ChannelCount_t firstOutputChannel,
-                                        const std::atomic_bool& isRecording) {
+                                        const std::uint64_t& recordingInProgress,
+                                        const std::uint64_t recordingId) {
     const auto audioBuffer { ae::audio_buffer::makeAudioBuffer<float>(0, 0) };
     auto triggerTime { std::chrono::steady_clock::now() + interval };
 
-    while (isRecording.load(std::memory_order_acquire)) {
+    while (recordingInProgress == recordingId) {
         if (std::chrono::steady_clock::now() >= triggerTime) {
             if (not ae::audio_recorder::writeAudio(ringAudioBuffer, inputRecorder, outputRecorder, firstOutputChannel, *audioBuffer)) {
                 co_return;
@@ -29,29 +31,35 @@ ats::ResumableTask<void> writeRecording(const std::chrono::milliseconds interval
 
         co_await std::suspend_always {};
     }
-
-    // What arrived since the last write, up to the moment recording stopped
-    std::ignore = ae::audio_recorder::writeAudio(ringAudioBuffer, inputRecorder, outputRecorder, firstOutputChannel, *audioBuffer);
 }
 
 }
 
-AudioRecorderManager::AudioRecorderManager(ats::AsyncTaskScheduler& scheduler, AudioEngineManager& audioEngineManager)
-  : TaskManager { scheduler },
+AudioRecorderManager::AudioRecorderManager(ats::AsyncTaskScheduler& scheduler, const unsigned int threadId, AudioEngineManager& audioEngineManager)
+  : TaskManager { scheduler, threadId },
     m_audioEngineManager { audioEngineManager },
     m_ringAudioBuffer { nullptr },
     m_inputRecorder { nullptr },
     m_outputRecorder { nullptr },
-    m_isRecording { false },
-    m_writeTaskDependency { std::nullopt } {}
+    m_firstOutputChannel { 0 },
+    m_recordingId { 0 } {}
 
 AudioRecorderManager::~AudioRecorderManager() {
-    stopRecording();
+    // Waits for the stop, and for the write task of the last recording, which ends on its next round
+    std::ignore = stopRecording();
     waitForAllTasks();
 }
 
-auto AudioRecorderManager::startRecording(const ae::audio_format::AudioFormat format, const std::filesystem::path& path) -> std::expected<void, std::string> {
-    stopRecording();
+auto AudioRecorderManager::startRecording(const ae::audio_format::AudioFormat format, const std::filesystem::path& path) -> ats::Result<std::expected<void, std::string>> {
+    return enqueue([this, format, path] () { return beginRecording(format, path); });
+}
+
+auto AudioRecorderManager::stopRecording() -> ats::Result<void> {
+    return enqueue([this] () { endRecording(); });
+}
+
+auto AudioRecorderManager::beginRecording(const ae::audio_format::AudioFormat format, const std::filesystem::path& path) -> std::expected<void, std::string> {
+    endRecording();
 
     const auto audioStreamParamsResult { m_audioEngineManager.audioStreamParams().get() };
 
@@ -92,39 +100,37 @@ auto AudioRecorderManager::startRecording(const ae::audio_format::AudioFormat fo
 
     auto ringAudioBuffer { std::move(ringAudioBufferResult).value() };
 
-    if (auto connectResult { m_audioEngineManager.connectOutput(*ringAudioBuffer, 0) }; not connectResult.has_value()) {
+    if (auto connectResult { m_audioEngineManager.connectOutput(*ringAudioBuffer, 0).get() }; not connectResult.has_value()) {
         return std::unexpected { std::move(connectResult).error() };
     }
 
     m_ringAudioBuffer = std::move(ringAudioBuffer);
     m_inputRecorder = std::move(inputRecorder);
     m_outputRecorder = std::move(outputRecorder);
-    m_isRecording.store(true, std::memory_order_release);
+    m_firstOutputChannel = inputChannelCount;
+    const auto recordingId { ++m_recordingId };
 
-    // The write task never touches the audio library, so it can run on any thread
+    // Resumed on the manager's thread from its next round on, between the other tasks
     std::unique_ptr<ats::AsyncTask> writeTask { ats::makeResumableTask<void>(writeRecording(WRITE_INTERVAL, *m_ringAudioBuffer,
-        m_inputRecorder.get(), m_outputRecorder.get(), inputChannelCount, m_isRecording)) };
-    m_writeTaskDependency = writeTask->dependency();
+        m_inputRecorder.get(), m_outputRecorder.get(), m_firstOutputChannel, m_recordingId, recordingId)) };
 
     enqueueTasks(std::move(writeTask));
 
     return {};
 }
 
-auto AudioRecorderManager::stopRecording() -> void {
+auto AudioRecorderManager::endRecording() -> void {
     if (not m_ringAudioBuffer) {
         return;
     }
 
-    // Once the engine no longer writes to the ring, the write task writes what it holds a last time
-    m_audioEngineManager.disconnect(*m_ringAudioBuffer);
-    m_isRecording.store(false, std::memory_order_release);
+    // Once the engine no longer writes to the ring, what it holds is written a last time, here: the write task runs on this
+    // thread too, so it can't be waited for. It ends on its next round, without touching the recording again
+    m_audioEngineManager.disconnect(*m_ringAudioBuffer).get();
+    ++m_recordingId;
 
-    if (m_writeTaskDependency.has_value()) {
-        m_writeTaskDependency->wait();
-    }
-
-    m_writeTaskDependency.reset();
+    const auto audioBuffer { ae::audio_buffer::makeAudioBuffer<float>(0, 0) };
+    std::ignore = ae::audio_recorder::writeAudio(*m_ringAudioBuffer, m_inputRecorder.get(), m_outputRecorder.get(), m_firstOutputChannel, *audioBuffer);
 
     // Closes the files
     m_inputRecorder.reset();
@@ -138,7 +144,7 @@ auto AudioRecorderManager::makeInputRecorder(const ae::audio_device::ChannelCoun
                                              const std::filesystem::path& path) const
                 -> std::expected<std::unique_ptr<ae::audio_recorder::AudioRecorder>, std::string> {
     std::vector<ae::audio_mixer::ChannelRouting> routingList {};
-    // Every name task is enqueued before the first one is waited for, so they all run in the same scheduler round
+    // Every name task is enqueued before the first one is waited for: the engine's thread runs them back to back
     std::vector<ats::Result<std::string>> fileNameResults {};
 
     for (ae::audio_device::ChannelCount_t channel { 0 }; channel < channelCount; ++channel) {
@@ -167,7 +173,7 @@ auto AudioRecorderManager::makeOutputRecorder(const ae::audio_device::ChannelCou
                                               const std::filesystem::path& path) const
                 -> std::expected<std::unique_ptr<ae::audio_recorder::AudioRecorder>, std::string> {
     std::vector<ae::audio_mixer::ChannelRouting> routingList {};
-    // Every name task is enqueued before the first one is waited for, so they all run in the same scheduler round
+    // Every name task is enqueued before the first one is waited for: the engine's thread runs them back to back
     std::vector<ats::Result<std::string>> fileNameResults {};
 
     // Output audio is always stereo, so for each couple of channels we get 1 mixer channel
@@ -192,9 +198,10 @@ auto AudioRecorderManager::makeOutputRecorder(const ae::audio_device::ChannelCou
 }
 
 auto makeAudioRecorderManager(ats::AsyncTaskScheduler& scheduler,
+                              const unsigned int threadId,
                               AudioEngineManager& audioEngineManager) -> std::expected<std::unique_ptr<AudioRecorderManager>, std::string> {
     try {
-        return std::make_unique<AudioRecorderManager>(scheduler, audioEngineManager);
+        return std::make_unique<AudioRecorderManager>(scheduler, threadId, audioEngineManager);
     } catch (const std::exception& e) {
         return std::unexpected { std::string { e.what() } };
     }

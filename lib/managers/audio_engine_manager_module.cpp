@@ -12,9 +12,11 @@ namespace ats = async_task_scheduler;
 
 namespace managers {
 
+// Everything the engine does runs on the manager's thread, which also makes and releases the engine: ASIO drivers must stay
+// on the thread that loaded them. Only the hot path, the mixer's gains and routings and the levels, runs on the caller's thread
 export class AudioEngineManager final: public ats::TaskManager {
 public:
-    AudioEngineManager(ats::AsyncTaskScheduler& scheduler, LoggerManager& loggerManager);
+    AudioEngineManager(ats::AsyncTaskScheduler& scheduler, unsigned int threadId, LoggerManager& loggerManager);
     ~AudioEngineManager() override;
 
     [[nodiscard]] static auto allowedSampleRates() -> decltype(ae::AudioEngine::allowedSampleRates())&;
@@ -40,11 +42,11 @@ public:
     // For managers that need the engine's audio: the parameters of the stream a ring connected with connectOutput() follows
     [[nodiscard]] auto audioStreamParams() -> ats::Result<std::expected<std::shared_ptr<const ae::audio_stream_params::AudioStreamParams>, std::string>>;
 
-    // See AudioEngine::connectOutput() and AudioEngine::disconnect(). Neither touches the audio library, so both run on the
-    // calling thread, holding m_taskMutex to keep stream changes out
+    // See AudioEngine::connectOutput() and AudioEngine::disconnect(). Keep ringAudioBuffer alive until the call's result is
+    // ready and, once the ring is connected, until that of disconnect() is: the audio callback may write to it until then
     [[nodiscard]] auto connectOutput(ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer,
-                                     ae::audio_device::ChannelCount_t firstChannel) -> std::expected<void, std::string>;
-                  auto disconnect(const ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer) -> void;
+                                     ae::audio_device::ChannelCount_t firstChannel) -> ats::Result<std::expected<void, std::string>>;
+    [[nodiscard]] auto disconnect(const ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer) -> ats::Result<void>;
 
     [[nodiscard]] auto inputChannelName(std::string channelName, ae::audio_device::ChannelCount_t channelCount) -> ats::Result<void>;
     [[nodiscard]] auto inputChannelName(ae::audio_device::ChannelCount_t channelCount) -> ats::Result<std::string>;
@@ -52,6 +54,8 @@ public:
     [[nodiscard]] auto outputChannelName(std::string channelName, ae::audio_device::ChannelCount_t channelCount) -> ats::Result<void>;
     [[nodiscard]] auto outputChannelName(ae::audio_device::ChannelCount_t channelCount) -> ats::Result<std::string>;
 
+    // The hot path, down to outputLevels(): atomics, read and written on the caller's thread. Not while startStream() runs,
+    // as it replaces the mixer and the stats the levels come from
                   auto inputChannelGain(float gain, ae::audio_device::ChannelCount_t channelCount) const -> void;
     [[nodiscard]] auto inputChannelGain(ae::audio_device::ChannelCount_t channelCount) const -> float;
 
@@ -70,31 +74,12 @@ public:
                   auto outputLevels(std::span<float> outputLevels) const -> void;
 
 private:
-    // Engine tasks run on kAsioThreadId while ASIO is involved, on a random thread otherwise
-    auto enqueueEngineTask(std::unique_ptr<ats::AsyncTask> task) -> void;
-
-#ifdef _WIN32
-    // True from the moment ASIO is requested until the engine no longer uses it
-    [[nodiscard]] auto isAsioInvolved() const -> bool;
-
-    // ASIO drivers are COM objects bound to the apartment of the thread that created them,
-    // so every engine task must run on the same thread while ASIO is in use
-    static constexpr auto kAsioThreadId { 0u };
-#endif
-
-    std::mutex m_taskMutex;
     LoggerManager& m_loggerManager;
     ae::audio_library_wrapper::LogCallback m_logCallback;
     std::unique_ptr<ae::AudioEngine> m_audioEngine;
-#ifdef _WIN32
-    // Set by audioDriver() before its task is enqueued
-    std::atomic_bool m_isAsioRequested { false };
-    // Set by the driver change task, from the driver the engine actually ended up with
-    std::atomic_bool m_isAsioActive { false };
-#endif
 };
 
-export [[nodiscard]] auto makeAudioEngineManager(ats::AsyncTaskScheduler& scheduler,
+export [[nodiscard]] auto makeAudioEngineManager(ats::AsyncTaskScheduler& scheduler, unsigned int threadId,
     LoggerManager& loggerManager) -> std::expected<std::unique_ptr<AudioEngineManager>, std::string>;
 
 }

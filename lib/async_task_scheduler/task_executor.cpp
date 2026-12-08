@@ -32,11 +32,18 @@ auto TaskExecutor::executeTasks(const std::stop_token& stopHandle) -> void {
         {
             std::unique_lock lock(m_taskAccess);
 
-            if (m_tasks.empty()) {
-                m_taskAvailable.wait(lock, stopHandle, [this, &stopHandle] () { return not m_tasks.empty() || stopHandle.stop_requested(); });
+            // A new task wakes the executor at once. Tasks not done yet, resumable ones or ones waiting for a dependency, run
+            // again at least every 50 ms
+            if (m_pendingTasks.empty()) {
+                std::ignore = m_taskAvailable.wait(lock, stopHandle, [this] () { return not m_tasks.empty(); });
+            } else {
+                std::ignore = m_taskAvailable.wait_for(lock, stopHandle, std::chrono::milliseconds(50), [this] () { return not m_tasks.empty(); });
             }
 
-            m_pendingTasks.swap(m_tasks);
+            m_pendingTasks.insert(std::ranges::end(m_pendingTasks),
+                std::make_move_iterator(std::ranges::begin(m_tasks)),
+                std::make_move_iterator(std::ranges::end(m_tasks)));
+            m_tasks.clear();
         }
 
         for (auto& task : m_pendingTasks) {
@@ -45,17 +52,6 @@ auto TaskExecutor::executeTasks(const std::stop_token& stopHandle) -> void {
 
         m_pendingTasks.erase(std::remove_if(std::ranges::begin(m_pendingTasks), std::ranges::end(m_pendingTasks),
             [] (const std::unique_ptr<AsyncTask>& task) { return task->done(); }), std::ranges::end(m_pendingTasks));
-        {
-            std::unique_lock lock(m_taskAccess);
-
-            m_tasks.insert(std::ranges::end(m_tasks),
-                std::make_move_iterator(std::ranges::begin(m_pendingTasks)),
-                std::make_move_iterator(std::ranges::end(m_pendingTasks)));
-        }
-
-        m_pendingTasks.clear();
-
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
     } while (not stopHandle.stop_requested());
 }
 
