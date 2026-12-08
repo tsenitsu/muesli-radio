@@ -17,6 +17,46 @@ TEST(RingAudioBuffer, makeRingAudioBuffer) {
     ASSERT_EQ(rbResult.error(), std::string { "Unable to initialize ring buffer" });
 }
 
+TEST(RingAudioBuffer, numberOfChannels) {
+    ring_audio_buffer::RingAudioBuffer<float> rb { audio_device::ChannelCount_t { 3 }, audio_stream_params::BufferLength_t { 8 } };
+    EXPECT_EQ(rb.numberOfChannels(), audio_device::ChannelCount_t { 3 });
+}
+
+TEST(RingAudioBuffer, enqueueChannels) {
+    // 2 channels, capacity 4 frames
+    ring_audio_buffer::RingAudioBuffer<int> rb {
+        audio_device::ChannelCount_t { 2 },
+        audio_stream_params::BufferLength_t { 4 }
+    };
+
+    // 4 channels of 2 frames: 1,2 then 3,4 then 5,6 then 7,8
+    constexpr std::array input { 1,2, 3,4, 5,6, 7,8 };
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<int>(4, 2) };
+    inputBuffer->copyFromRawBuffer(input.data(), 4, 2, false);
+
+    // Channels 1 and 2
+    ASSERT_TRUE(rb.enqueue(*inputBuffer, 1));
+
+    // Channels 3 and 4: the buffer has no channel 4, so nothing is written
+    EXPECT_FALSE(rb.enqueue(*inputBuffer, 3));
+
+    // Channels 2 and 3, which fill the ring
+    ASSERT_TRUE(rb.enqueue(*inputBuffer, 2));
+
+    // No room left: nothing is written
+    EXPECT_FALSE(rb.enqueue(*inputBuffer, 0));
+
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<int>(0, 0) };
+    ASSERT_TRUE(rb.dequeue(*outputBuffer));
+    ASSERT_EQ(outputBuffer->bufferLength(), 4);
+
+    std::array<int, 8> outputSamples {};
+    outputBuffer->writeToRawBuffer(outputSamples.data(), 2, 4, true);
+
+    // Interleaved: the 2 frames of channels 1 and 2, then the 2 frames of channels 2 and 3
+    EXPECT_EQ(outputSamples, (std::array { 3,5, 4,6, 5,7, 6,8 }));
+}
+
 TEST(RingAudioBuffer, enqueueDequeue) {
     std::array inputSamples { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
     const auto inputAudioBuffer { audio_buffer::makeAudioBuffer<int>(3, 3)};
@@ -166,6 +206,33 @@ TEST(RingAudioBuffer, enqueueAllOrNothing) {
 
     constexpr std::array expectedSamples { 1,2, 3,4, 5,6, 7,8, 9,10, 11,12, 13,14, 15,16 };
     EXPECT_EQ(outputSamples, expectedSamples);
+}
+
+TEST(RingAudioBuffer, droppedFrames) {
+    // 2 channels, capacity 4 frames
+    ring_audio_buffer::RingAudioBuffer<int> rb {
+        audio_device::ChannelCount_t { 2 },
+        audio_stream_params::BufferLength_t { 4 }
+    };
+
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<int>(2, 3) };
+    ASSERT_TRUE(rb.enqueue(*inputBuffer));
+    EXPECT_EQ(rb.droppedFrames(), std::size_t { 0 });
+
+    // 3 frames don't fit in the 1 frame left: all 3 are dropped
+    EXPECT_FALSE(rb.enqueue(*inputBuffer));
+    EXPECT_EQ(rb.droppedFrames(), std::size_t { 3 });
+
+    // Channels the buffer doesn't have aren't a full ring: nothing is counted
+    EXPECT_FALSE(rb.enqueue(*inputBuffer, 1));
+    EXPECT_EQ(rb.droppedFrames(), std::size_t { 3 });
+
+    // Once read, the ring has room again, and the count keeps adding up
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<int>(0, 0) };
+    ASSERT_TRUE(rb.dequeue(*outputBuffer));
+    ASSERT_TRUE(rb.enqueue(*inputBuffer));
+    EXPECT_FALSE(rb.enqueue(*inputBuffer));
+    EXPECT_EQ(rb.droppedFrames(), std::size_t { 6 });
 }
 
 TEST(RingAudioBuffer, dequeueFrames) {

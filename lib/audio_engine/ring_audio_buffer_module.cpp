@@ -16,7 +16,8 @@ class RingAudioBuffer final {
 public:
     RingAudioBuffer(const audio_device::ChannelCount_t channelCount, const audio_stream_params::BufferLength_t bufferLength)
       : m_rb {},
-        m_channels { channelCount }
+        m_channels { channelCount },
+        m_droppedFrames { 0 }
     {
         constexpr auto format = getAudioFormat();
         const auto maFormat = audio_format::toMaFormat(format).value();
@@ -39,17 +40,25 @@ public:
     RingAudioBuffer(RingAudioBuffer&&) = delete;
     RingAudioBuffer& operator=(RingAudioBuffer&&) = delete;
 
-    // All or nothing: writes the whole buffer when it fits, otherwise writes nothing and returns false
+    // All or nothing: writes the whole buffer when it fits, otherwise writes nothing, adds its frames to droppedFrames()
+    // and returns false
     template <typename G> requires std::same_as<T, G>
     [[nodiscard]] auto enqueue(const audio_buffer::AudioBuffer<G>& buffer) -> bool {
+        return isAudioBufferCompatible(buffer.numberOfChannels()) and enqueue(buffer, 0);
+    }
+
+    // For the audio callback: writes channels [firstChannel, firstChannel + numberOfChannels()) of buffer, all or nothing
+    // as enqueue() above. Writes nothing and returns false when buffer doesn't have those channels
+    template <typename G> requires std::same_as<T, G>
+    [[nodiscard]] auto enqueue(const audio_buffer::AudioBuffer<G>& buffer, const audio_device::ChannelCount_t firstChannel) -> bool {
+        if (m_channels > buffer.numberOfChannels() or firstChannel > buffer.numberOfChannels() - m_channels) {
+            return false;
+        }
+
         const auto totalFrames { buffer.bufferLength() };
 
         if (totalFrames == 0) {
             return true;
-        }
-
-        if (not isAudioBufferCompatible(buffer.numberOfChannels())) {
-            return false;
         }
 
         void* writePtr { nullptr };
@@ -61,10 +70,21 @@ public:
         if (framesMapped != totalFrames) {
             // Not enough free space: commit nothing, as ma_audio_ring_buffer_write_pcm_frames does
             ma_audio_ring_buffer_unmap_produce(&m_rb, 0);
+            m_droppedFrames.fetch_add(totalFrames, std::memory_order_relaxed);
             return false;
         }
 
-        buffer.writeToRawBuffer(static_cast<G*>(writePtr), buffer.numberOfChannels(), totalFrames, true);
+        // Interleaved, as the ring holds its frames
+        const std::span samples { static_cast<G*>(writePtr), std::size_t { totalFrames } * m_channels };
+
+        for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < m_channels; ++channel) {
+            const auto source { buffer.view(firstChannel + channel).m_leftMono };
+
+            for (auto frame { std::size_t { 0 } }; frame < source.size(); ++frame) {
+                samples[frame * m_channels + channel] = source[frame];
+            }
+        }
+
         ma_audio_ring_buffer_unmap_produce(&m_rb, totalFrames);
 
         return true;
@@ -159,6 +179,16 @@ public:
         }
     }
 
+    [[nodiscard]] auto numberOfChannels() const -> audio_device::ChannelCount_t {
+        return m_channels;
+    }
+
+    // The frames enqueue() dropped since the ring was made, because the reader fell behind and left no room.
+    // Any thread may read it
+    [[nodiscard]] auto droppedFrames() const -> std::size_t {
+        return m_droppedFrames.load(std::memory_order_relaxed);
+    }
+
 protected:
     [[nodiscard]] static constexpr auto getAudioFormat() -> audio_format::AudioFormat {
         if constexpr (std::is_integral_v<T>) {
@@ -197,6 +227,8 @@ protected:
 private:
     ma_audio_ring_buffer m_rb;
     audio_device::ChannelCount_t m_channels;
+    // Only a count, which publishes no other data: relaxed
+    std::atomic<std::size_t> m_droppedFrames;
 };
 
 export template <typename T>
