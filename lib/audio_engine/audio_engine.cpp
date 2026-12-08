@@ -24,18 +24,16 @@ AudioEngine::AudioEngine(const audio_library_wrapper::LogCallback& logCallback,
     m_audioDevices { std::vector<std::unique_ptr<const audio_device::AudioDevice>> {} },
     m_audioStreamParams { nullptr },
     m_processedInputBuffer { nullptr },
-    m_inputRingAudioBuffer { nullptr },
-    m_outputRingAudioBuffer { nullptr },
-    m_isRecording { false },
-    m_inputRecorder { nullptr },
-    m_outputRecorder { nullptr },
+    m_buffer { nullptr },
+    m_firstOutputChannel { 0 },
     m_inputAudioStats { std::vector<std::unique_ptr<audio_buffer::AudioStats<float>>> {} },
     m_outputAudioStats { std::vector<std::unique_ptr<audio_buffer::AudioStats<float>>> {} },
-    m_audioLibraryWrapper { std::move(audioLibraryWrapper) },
     m_logCallback { logCallback },
     m_audioCallback { [this] (const audio_buffer::AudioBuffer<float>& inputBuffer, audio_buffer::AudioBuffer<float>& outputBuffer) {
         process(inputBuffer, outputBuffer);
-    } } {}
+    } },
+    m_outputConnections { MAX_OUTPUT_CONNECTIONS },
+    m_audioLibraryWrapper { std::move(audioLibraryWrapper) } {}
 
 auto AudioEngine::audioDriver(const audio_driver::AudioDriver newAudioDriver) -> std::expected<void, std::string> {
     auto audioLibraryWrapper { makeDriverLibraryWrapper(m_logCallback, newAudioDriver) };
@@ -44,7 +42,10 @@ auto AudioEngine::audioDriver(const audio_driver::AudioDriver newAudioDriver) ->
         return std::unexpected { audioLibraryWrapper.error() };
     }
 
-    m_audioLibraryWrapper.swap(audioLibraryWrapper.value());
+    // The previous driver goes, and its stream with it: from here on no callback runs
+    m_audioLibraryWrapper = std::move(audioLibraryWrapper).value();
+    m_outputConnections.disconnectAll();
+
     return {};
 }
 
@@ -116,95 +117,30 @@ auto AudioEngine::startStream(std::optional<std::string> inputDeviceName,
         return std::unexpected { std::format("Error creating stream params: {}", streamParamsResult.error()) };
     }
 
-    const auto inputChannelCount { input.transform([] (const auto& selection) { return selection.m_channelCount; }) };
-    const auto outputChannelCount { [&] () -> std::optional<audio_device::ChannelCount_t> {
-        if (output.has_value()) return output->m_channelCount;
-        if (loopback.has_value()) return loopback->m_channelCount;
-        return std::nullopt;
-    } () };
-
-    return replaceStream(std::move(streamParamsResult).value(), inputChannelCount, outputChannelCount, bufferLength);
+    return replaceStream(std::move(streamParamsResult).value());
 }
 
-auto AudioEngine::startRecording(const audio_format::AudioFormat format, std::filesystem::path path) -> std::expected<void, std::string> {
-    if (not m_audioLibraryWrapper->isStreamRunning()) {
+auto AudioEngine::audioStreamParams() const -> std::expected<std::shared_ptr<const audio_stream_params::AudioStreamParams>, std::string> {
+    if (m_audioStreamParams == nullptr or not m_audioLibraryWrapper->isStreamRunning()) {
         return std::unexpected { std::string { "Audio stream is not running" } };
     }
 
-    if (m_isRecording.load(std::memory_order_acquire)) {
-        return std::unexpected { std::string { "Recording already started" } };
-    }
-
-    try {
-        const auto& inputParams { dynamic_cast<const audio_stream_params::InputAudioStreamParams&>(*m_audioStreamParams) };
-
-        if (auto result { createInputRecorder(inputParams.m_numberOfInputChannels, format, path) }; not result.has_value()) {
-            return std::unexpected { std::move(result).error() };
-        }
-    } catch ([[maybe_unused]] const std::bad_cast&) {}
-
-    try {
-        const auto& outputParams { dynamic_cast<const audio_stream_params::OutputAudioStreamParams&>(*m_audioStreamParams) };
-
-        if (auto result { createOutputRecorder(outputParams.m_numberOfOutputChannels, format, path, "output") }; not result.has_value()) {
-            return std::unexpected { std::move(result).error() };
-        }
-    } catch ([[maybe_unused]] const std::bad_cast&) {}
-
-    try {
-        const auto& loopbackParams { dynamic_cast<const audio_stream_params::LoopbackAudioStreamParams&>(*m_audioStreamParams) };
-
-        if (auto result { createOutputRecorder(loopbackParams.m_numberOfLoopbackChannels, format, path, "loopback") }; not result.has_value()) {
-            return std::unexpected { std::move(result).error() };
-        }
-    } catch ([[maybe_unused]] const std::bad_cast&) {}
-
-    if (not m_inputRecorder and not m_outputRecorder) {
-        return std::unexpected { "No routing selected" };
-    }
-
-    m_isRecording.store(true, std::memory_order_release);
-    return {};
+    return m_audioStreamParams;
 }
 
-auto AudioEngine::finalizeRecording() -> void {
-    m_inputRecorder.reset();
-    m_outputRecorder.reset();
+auto AudioEngine::connectOutput(ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer, const audio_device::ChannelCount_t firstChannel)
+                -> std::expected<void, std::string> {
+    const auto channelCount { m_buffer != nullptr ? m_buffer->numberOfChannels() : audio_device::ChannelCount_t { 0 } };
 
-    if (m_inputRingAudioBuffer) m_inputRingAudioBuffer->reset();
-    if (m_outputRingAudioBuffer) m_outputRingAudioBuffer->reset();
+    if (ringAudioBuffer.numberOfChannels() > channelCount or firstChannel > channelCount - ringAudioBuffer.numberOfChannels()) {
+        return std::unexpected { std::string { "Ring channels are out of the stream's channels" } };
+    }
+
+    return m_outputConnections.connect(ringAudioBuffer, firstChannel);
 }
 
-auto AudioEngine::write() const -> bool {
-    if (not m_isRecording.load(std::memory_order_acquire)) {
-        return false;
-    }
-
-    if (m_inputRecorder) {
-        const auto audioBuffer { audio_buffer::makeAudioBuffer<float>(0, 0) };
-
-        if (not m_inputRingAudioBuffer->dequeue(*audioBuffer)) {
-            return false;
-        }
-
-        if (not m_inputRecorder->write(*audioBuffer)) {
-            return false;
-        }
-    }
-
-    if (m_outputRecorder) {
-        const auto audioBuffer { audio_buffer::makeAudioBuffer<float>(0, 0) };
-
-        if (not m_outputRingAudioBuffer->dequeue(*audioBuffer)) {
-            return false;
-        }
-
-        if (not m_outputRecorder->write(*audioBuffer)) {
-            return false;
-        }
-    }
-
-    return true;
+auto AudioEngine::disconnect(const ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer) -> void {
+    m_outputConnections.disconnect(ringAudioBuffer);
 }
 
 auto AudioEngine::inputLevels(std::span<float> inputLevels) const -> void {
@@ -284,15 +220,20 @@ auto AudioEngine::audioDeviceSummaryList(const audio_device::AudioDeviceType dev
     return audioDeviceSummaryList;
 }
 
-auto AudioEngine::processInput(const audio_buffer::AudioBuffer<float>& inputBuffer, const audio_buffer::AudioBuffer<float>& outputBuffer) const -> void {
-    const auto inputChannels { inputBuffer.numberOfChannels() };
-    for (auto channel { audio_device::ChannelCount_t { 0 } };  channel < inputChannels; ++channel) {
+auto AudioEngine::processInput(const audio_buffer::AudioBuffer<float>& buffer) const -> void {
+    // The input channels come first in buffer: one input strip each
+    for (auto channel { audio_device::ChannelCount_t { 0 } };  channel < m_firstOutputChannel; ++channel) {
         const auto [inputRouting, outputRouting] { m_audioMixer->inputRouting(channel) };
 
         if (not inputRouting.isMono() and not inputRouting.isStereo())
             continue;
 
-        auto inputBufferView { inputBuffer.view(inputRouting.m_leftMono.value(), inputRouting.m_right) };
+        // An input routing must stay among the input channels: the output channels follow them in buffer
+        if (audio_device::ChannelCount_t { inputRouting.m_leftMono.value() } >= m_firstOutputChannel
+            or audio_device::ChannelCount_t { inputRouting.m_right.value_or(0) } >= m_firstOutputChannel)
+            continue;
+
+        auto inputBufferView { buffer.view(inputRouting.m_leftMono.value(), inputRouting.m_right) };
         auto processedInputBufferView { m_processedInputBuffer->view(channel * 2,
             inputRouting.isStereo() ? std::optional { channel * 2 + 1 } : std::nullopt) };
 
@@ -301,13 +242,13 @@ auto AudioEngine::processInput(const audio_buffer::AudioBuffer<float>& inputBuff
         if (not outputRouting.isMono() and not outputRouting.isStereo())
             continue;
 
-        auto outputBufferView { outputBuffer.view(outputRouting.m_leftMono.value(), outputRouting.m_right) };
+        auto outputBufferView { buffer.view(outputRouting.m_leftMono.value(), outputRouting.m_right, m_firstOutputChannel) };
         m_audioMixer->mix(processedInputBufferView, outputBufferView);
     }
 }
 
-auto AudioEngine::processOutput(audio_buffer::AudioBuffer<float>& outputBuffer) const -> void {
-    const auto outputChannels { outputBuffer.numberOfChannels() };
+auto AudioEngine::processOutput(audio_buffer::AudioBuffer<float>& buffer) const -> void {
+    const auto outputChannels { buffer.numberOfChannels() - m_firstOutputChannel };
     // Output mixer is always stereo
     for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < outputChannels / 2; ++channel) {
         const auto outputRouting { m_audioMixer->outputRouting(channel) };
@@ -315,13 +256,13 @@ auto AudioEngine::processOutput(audio_buffer::AudioBuffer<float>& outputBuffer) 
         if (not outputRouting.isMono() and not outputRouting.isStereo()) {
             // A mixer channel is stereo, so if we don't have a routing for a stereo channel,
             // we clear channel and next channel
-            outputBuffer.clear(channel * 2);
-            outputBuffer.clear((channel * 2) + 1);
+            buffer.clear(m_firstOutputChannel + channel * 2);
+            buffer.clear(m_firstOutputChannel + (channel * 2) + 1);
             continue;
         }
 
         // Input routing is same as output for output channels, checking output.
-        auto outputBufferView { outputBuffer.view(outputRouting.m_leftMono.value(), outputRouting.m_right) };
+        auto outputBufferView { buffer.view(outputRouting.m_leftMono.value(), outputRouting.m_right, m_firstOutputChannel) };
 
         // In place processing
         m_audioMixer->processOutput(outputBufferView,
@@ -330,23 +271,35 @@ auto AudioEngine::processOutput(audio_buffer::AudioBuffer<float>& outputBuffer) 
     }
 }
 
-auto AudioEngine::process(const audio_buffer::AudioBuffer<float>& inputBuffer, audio_buffer::AudioBuffer<float>& outputBuffer) const -> void {
+auto AudioEngine::process(const audio_buffer::AudioBuffer<float>& inputBuffer, audio_buffer::AudioBuffer<float>& outputBuffer) -> void {
     if (m_processedInputBuffer)
         m_processedInputBuffer->clear();
 
-    const auto isRecording { m_isRecording.load(std::memory_order_acquire) };
-
-    if (m_inputRingAudioBuffer && isRecording) {
-        std::ignore = m_inputRingAudioBuffer->enqueue(inputBuffer);
-    }
-
     updateAudioStats(inputBuffer, m_inputAudioStats);
 
-    processInput(inputBuffer, outputBuffer);
-    processOutput(outputBuffer);
+    auto& buffer { *m_buffer };
+    const auto inputChannels { std::min(inputBuffer.numberOfChannels(), m_firstOutputChannel) };
+    const auto outputChannels { std::min(outputBuffer.numberOfChannels(), buffer.numberOfChannels() - m_firstOutputChannel) };
 
-    if (m_outputRingAudioBuffer && isRecording) {
-        std::ignore = m_outputRingAudioBuffer->enqueue(outputBuffer);
+    for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < inputChannels; ++channel) {
+        buffer.copyFrom(inputBuffer, channel, channel);
+    }
+
+    // The device hands over silence, or for a loopback stream what it captured: the output channels start from it
+    for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < outputChannels; ++channel) {
+        buffer.copyFrom(outputBuffer, channel, m_firstOutputChannel + channel);
+    }
+
+    processInput(buffer);
+    processOutput(buffer);
+    m_outputConnections.forEach([&buffer] (ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer,
+                                           const audio_device::ChannelCount_t firstChannel) {
+        // A reader that falls behind loses whole blocks, never part of one, which the ring counts in droppedFrames()
+        std::ignore = ringAudioBuffer.enqueue(buffer, firstChannel);
+    });
+
+    for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < outputChannels; ++channel) {
+        outputBuffer.copyFrom(buffer, m_firstOutputChannel + channel, channel);
     }
 
     updateAudioStats(outputBuffer, m_outputAudioStats);
@@ -371,41 +324,33 @@ auto AudioEngine::getDeviceSelection(const std::optional<std::string>& deviceNam
     return std::optional<audio_stream_params::DeviceSelection> { std::in_place, device.m_deviceId, device.m_nativeDataFormats[0].m_maxChannels };
 }
 
-auto AudioEngine::replaceStream(std::unique_ptr<audio_stream_params::AudioStreamParams> streamParams,
-                                const std::optional<audio_device::ChannelCount_t> inputChannelCount,
-                                const std::optional<audio_device::ChannelCount_t> outputChannelCount,
-                                const audio_stream_params::BufferLength_t bufferLength) -> std::expected<void, std::string> {
+auto AudioEngine::replaceStream(std::shared_ptr<const audio_stream_params::AudioStreamParams> streamParams) -> std::expected<void, std::string> {
+    const auto inputChannelCount { audio_stream_params::inputChannelCount(*streamParams) };
+    const auto outputChannelCount { audio_stream_params::outputChannelCount(*streamParams) };
+    const auto bufferLength { streamParams->m_bufferLength };
+
     // Everything that can fail is built before the running stream is touched
     std::unique_ptr<audio_buffer::AudioBuffer<float>> processedInputBuffer { nullptr };
 
-    if (inputChannelCount.has_value()) {
-        processedInputBuffer = audio_buffer::makeAudioBuffer<float>(inputChannelCount.value() * 2, bufferLength);
+    if (inputChannelCount > 0) {
+        processedInputBuffer = audio_buffer::makeAudioBuffer<float>(inputChannelCount * 2, bufferLength);
     }
 
     // Output audio is always stereo, so for each couple of channels we get 1 mixer channel
-    auto audioMixerResult { audio_mixer::makeAudioMixer<float>(inputChannelCount.has_value()? inputChannelCount.value() : 0, outputChannelCount.has_value()? outputChannelCount.value() / 2 : 0) };
+    auto audioMixerResult { audio_mixer::makeAudioMixer<float>(inputChannelCount, outputChannelCount / 2) };
 
     if (not audioMixerResult.has_value()) {
         return std::unexpected { std::format("Error creating audio mixer: {}", audioMixerResult.error()) };
     }
 
-    auto inputRingAudioBuffer { createRingAudioBuffer(inputChannelCount, *streamParams, "input") };
-
-    if (not inputRingAudioBuffer.has_value()) {
-        return std::unexpected { std::move(inputRingAudioBuffer).error() };
-    }
-
-    auto outputRingAudioBuffer { createRingAudioBuffer(outputChannelCount, *streamParams, "output") };
-
-    if (not outputRingAudioBuffer.has_value()) {
-        return std::unexpected { std::move(outputRingAudioBuffer).error() };
-    }
+    // The input channels first, then the output channels
+    auto buffer { audio_buffer::makeAudioBuffer<float>(inputChannelCount + outputChannelCount, bufferLength) };
 
     std::vector<std::unique_ptr<audio_buffer::AudioStats<float>>> inputAudioStats {};
-    std::ranges::generate_n(std::back_inserter(inputAudioStats), inputChannelCount.value_or(0), [] () { return audio_buffer::makeAudioStats<float>(); });
+    std::ranges::generate_n(std::back_inserter(inputAudioStats), inputChannelCount, [] () { return audio_buffer::makeAudioStats<float>(); });
 
     std::vector<std::unique_ptr<audio_buffer::AudioStats<float>>> outputAudioStats {};
-    std::ranges::generate_n(std::back_inserter(outputAudioStats), outputChannelCount.value_or(0), [] () { return audio_buffer::makeAudioStats<float>(); });
+    std::ranges::generate_n(std::back_inserter(outputAudioStats), outputChannelCount, [] () { return audio_buffer::makeAudioStats<float>(); });
 
     if (not closeStream()) {
         return std::unexpected { "Could not close running stream" };
@@ -422,8 +367,10 @@ auto AudioEngine::replaceStream(std::unique_ptr<audio_stream_params::AudioStream
 
     m_audioMixer.swap(audioMixerResult.value());
 
-    m_inputRingAudioBuffer.swap(inputRingAudioBuffer.value());
-    m_outputRingAudioBuffer.swap(outputRingAudioBuffer.value());
+    m_buffer.swap(buffer);
+    m_firstOutputChannel = inputChannelCount;
+    // The rings were connected to the channels of the previous stream
+    m_outputConnections.disconnectAll();
 
     m_inputAudioStats.swap(inputAudioStats);
     m_outputAudioStats.swap(outputAudioStats);
@@ -432,88 +379,6 @@ auto AudioEngine::replaceStream(std::unique_ptr<audio_stream_params::AudioStream
         return std::unexpected { "Could not open stream" };
     }
 
-    return {};
-}
-
-auto AudioEngine::createRingAudioBuffer(const std::optional<audio_device::ChannelCount_t> channelCount,
-                                        const audio_stream_params::AudioStreamParams& streamParams,
-                                        const std::string_view label)
-                -> std::expected<std::unique_ptr<ring_audio_buffer::RingAudioBuffer<float>>, std::string> {
-    if (not channelCount.has_value()) {
-        return nullptr;
-    }
-
-    // 10 seconds of audio in ring buffer
-    auto ringAudioBufferResult { ring_audio_buffer::makeRingAudioBuffer<float>(channelCount.value(), streamParams.m_sampleRate * 10) };
-
-    if (not ringAudioBufferResult.has_value()) {
-        return std::unexpected { std::format("Error creating {} ring audio buffer: {}", label, ringAudioBufferResult.error()) };
-    }
-
-    return std::move(ringAudioBufferResult).value();
-}
-
-auto AudioEngine::createInputRecorder(const audio_device::ChannelCount_t channelCount,
-                                      const audio_format::AudioFormat format,
-                                      const std::filesystem::path& path) -> std::expected<void, std::string> {
-    std::vector<std::string> fileNames {};
-    std::vector<audio_mixer::ChannelRouting> routingList {};
-
-    for (audio_device::ChannelCount_t channel { 0 }; channel < channelCount; ++channel) {
-        fileNames.emplace_back(m_audioMixer->inputName(channel));
-        routingList.push_back(m_audioMixer->inputRouting(channel).first);
-    }
-
-    if (not m_inputRingAudioBuffer) {
-        return std::unexpected { "Input ring audio buffer is null" };
-    }
-
-    const auto isDefaultRouting { std::ranges::all_of(routingList, [] (const auto& routing) { return not routing.isMono() and not routing.isStereo(); }) };
-
-    if (isDefaultRouting) {
-        return {};
-    }
-
-    auto inputAudioRecorder { audio_recorder::makeAudioRecorder(m_audioStreamParams->m_sampleRate, format, path, fileNames, routingList) };
-
-    if (not inputAudioRecorder.has_value()) {
-        return std::unexpected { std::format("Could not create input audio recorder: {}", inputAudioRecorder.error()) };
-    }
-
-    m_inputRecorder.swap(inputAudioRecorder.value());
-    return {};
-}
-
-auto AudioEngine::createOutputRecorder(const audio_device::ChannelCount_t channelCount,
-                                       const audio_format::AudioFormat format,
-                                       const std::filesystem::path& path,
-                                       const std::string_view label) -> std::expected<void, std::string> {
-    std::vector<std::string> fileNames {};
-    std::vector<audio_mixer::ChannelRouting> routingList {};
-
-    // Output audio is always stereo, so for each couple of channels we get 1 mixer channel
-    for (audio_device::ChannelCount_t channel { 0 }; channel < channelCount / 2; ++channel) {
-        fileNames.emplace_back(m_audioMixer->outputName(channel));
-        routingList.push_back(m_audioMixer->outputRouting(channel));
-    }
-
-    if (not m_outputRingAudioBuffer) {
-        return std::unexpected { "Output ring audio buffer is null" };
-    }
-
-    const auto isDefaultRouting { std::ranges::all_of(routingList, [] (const auto& routing) { return not routing.isMono() and not routing.isStereo(); }) };
-
-    if (isDefaultRouting) {
-        return {};
-    }
-
-    auto outputAudioRecorder { audio_recorder::makeAudioRecorder(m_audioStreamParams->m_sampleRate, format, path, fileNames, routingList) };
-
-    if (not outputAudioRecorder.has_value()) {
-        return std::unexpected { std::format("Could not create {} audio recorder: {}", label, outputAudioRecorder.error()) };
-    }
-
-    m_outputRecorder.swap(outputAudioRecorder.value());
     return {};
 }
 

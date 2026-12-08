@@ -3,6 +3,7 @@
 
 import std;
 import audio_engine;
+import audio_recorder;
 import test_helpers;
 
 using namespace audio_engine;
@@ -41,9 +42,8 @@ public:
     using AudioEngine::m_audioStreamParams;
     using AudioEngine::m_processedInputBuffer;
     using AudioEngine::m_audioMixer;
-    using AudioEngine::m_inputRingAudioBuffer;
-    using AudioEngine::m_outputRingAudioBuffer;
-    using AudioEngine::m_isRecording;
+    using AudioEngine::m_buffer;
+    using AudioEngine::m_firstOutputChannel;
     using AudioEngine::m_inputAudioStats;
     using AudioEngine::m_outputAudioStats;
 };
@@ -64,6 +64,33 @@ auto makeDefaultInputDevice() -> auto { return audio_device::makeAudioDevice(tes
 
 auto makeDefaultOutputDevice() -> auto { return audio_device::makeAudioDevice(test_helpers::makeDeviceId(2), "defaultOutput", true,
                     audio_device::AudioDeviceType::Output, std::vector { audio_device::NativeDataFormat { 0, audio_format::AudioFormat::Float32, 2, 2, 44100, 44100 } }).value(); }
+
+// Every call to the device succeeds, as many times as the test makes it
+auto allowDeviceCalls(AudioEngineMock& audioEngineMock) -> void {
+    auto& wrapper { static_cast<AudioLibraryWrapperMock&>(*audioEngineMock.m_audioLibraryWrapper) };
+
+    EXPECT_CALL(wrapper, isStreamOpen).WillRepeatedly(testing::Return(true));
+    EXPECT_CALL(wrapper, isStreamRunning).WillRepeatedly(testing::Return(true));
+    EXPECT_CALL(wrapper, startStream).WillRepeatedly(testing::Return(true));
+    EXPECT_CALL(wrapper, stopStream).WillRepeatedly(testing::Return(true));
+    EXPECT_CALL(wrapper, openStream(testing::_, testing::_)).WillRepeatedly(testing::Return(true));
+    EXPECT_CALL(wrapper, closeStream).Times(testing::AnyNumber());
+}
+
+// Empties the ring, which must hold frames frames, every channel at its constant level
+auto expectRing(ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer, const std::vector<float>& levels,
+                const audio_stream_params::BufferLength_t frames) -> void {
+    const auto buffer { audio_buffer::makeAudioBuffer<float>(0, 0) };
+
+    ASSERT_TRUE(ringAudioBuffer.dequeue(*buffer));
+    ASSERT_EQ(buffer->bufferLength(), frames);
+    ASSERT_EQ(buffer->numberOfChannels(), levels.size());
+
+    for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < buffer->numberOfChannels(); ++channel) {
+        EXPECT_TRUE(std::ranges::all_of(buffer->view(channel).m_leftMono, [&levels, channel] (const float sample) { return sample == levels[channel]; }))
+            << "Channel " << channel;
+    }
+}
 
 TEST_F(AudioEngineTest, getDefaultAudioDevice) {
     EXPECT_EQ(m_audioEngineMock.defaultInputAudioDeviceName(), std::unexpected { "Audio device not found" });
@@ -209,6 +236,10 @@ TEST_F(AudioEngineTest, startStream) {
 
     EXPECT_EQ(m_audioEngineMock.m_inputAudioStats.size(), inputChannels);
     EXPECT_EQ(m_audioEngineMock.m_outputAudioStats.size(), outputChannels);
+
+    // The engine's buffer: the input channels, then the output channels
+    EXPECT_EQ(m_audioEngineMock.m_firstOutputChannel, inputChannels);
+    EXPECT_EQ(m_audioEngineMock.m_buffer->numberOfChannels(), inputChannels + outputChannels);
 }
 
 TEST_F(AudioEngineTest, openStream) {
@@ -295,7 +326,29 @@ TEST_F(AudioEngineTest, process) {
     m_audioEngineMock.m_processedInputBuffer.swap(processedInputBuffer);
     processedInputBuffer = nullptr;
 
-    m_audioEngineMock.processInput(*inputBuffer, *outputBuffer);
+    // The same for the engine's buffer: the 2 input channels, then the 2 output channels
+    auto buffer { audio_buffer::makeAudioBuffer<float>(audio_device::ChannelCount_t { 4 }, audio_stream_params::BufferLength_t { 5 }) };
+    m_audioEngineMock.m_buffer.swap(buffer);
+    buffer = nullptr;
+
+    // The input strips on the engine's buffer, as process() runs them: inputBuffer and outputBuffer go in, and the output
+    // channels come back out to outputBuffer
+    const auto runInputStrips { [this, &inputBuffer, &outputBuffer] () {
+        auto& engineBuffer { *m_audioEngineMock.m_buffer };
+
+        for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < 2; ++channel) {
+            engineBuffer.copyFrom(*inputBuffer, channel, channel);
+            engineBuffer.copyFrom(*outputBuffer, channel, channel + 2);
+        }
+
+        m_audioEngineMock.processInput(engineBuffer);
+
+        for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < 2; ++channel) {
+            outputBuffer->copyFrom(engineBuffer, channel + 2, channel);
+        }
+    } };
+
+    runInputStrips();
     m_audioEngineMock.m_processedInputBuffer->writeToRawBuffer(processedInputSamples.data(), audio_device::ChannelCount_t { 4 }, audio_stream_params::BufferLength_t { 5 }, false);
     outputBuffer->writeToRawBuffer(outputSamples.data(),audio_device::ChannelCount_t { 2 }, audio_stream_params::BufferLength_t { 5 }, false);
     EXPECT_EQ(processedInputSamples, (std::array { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }));
@@ -307,7 +360,7 @@ TEST_F(AudioEngineTest, process) {
     m_audioEngineMock.m_processedInputBuffer->clear();
     outputBuffer->clear();
 
-    m_audioEngineMock.processInput(*inputBuffer, *outputBuffer);
+    runInputStrips();
     m_audioEngineMock.m_processedInputBuffer->writeToRawBuffer(processedInputSamples.data(), audio_device::ChannelCount_t { 4 }, audio_stream_params::BufferLength_t { 5 }, false);
     outputBuffer->writeToRawBuffer(outputSamples.data(),audio_device::ChannelCount_t { 2 }, audio_stream_params::BufferLength_t { 5 }, false);
     EXPECT_EQ(processedInputSamples, (std::array { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }));
@@ -318,7 +371,7 @@ TEST_F(AudioEngineTest, process) {
     m_audioEngineMock.m_processedInputBuffer->clear();
     outputBuffer->clear();
 
-    m_audioEngineMock.processInput(*inputBuffer, *outputBuffer);
+    runInputStrips();
     m_audioEngineMock.m_processedInputBuffer->writeToRawBuffer(processedInputSamples.data(), audio_device::ChannelCount_t { 4 }, audio_stream_params::BufferLength_t { 5 }, false);
     outputBuffer->writeToRawBuffer(outputSamples.data(),audio_device::ChannelCount_t { 2 }, audio_stream_params::BufferLength_t { 5 }, false);
     EXPECT_EQ(processedInputSamples, (std::array { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }));
@@ -330,7 +383,7 @@ TEST_F(AudioEngineTest, process) {
     m_audioEngineMock.m_processedInputBuffer->clear();
     outputBuffer->clear();
 
-    m_audioEngineMock.processInput(*inputBuffer, *outputBuffer);
+    runInputStrips();
     m_audioEngineMock.m_processedInputBuffer->writeToRawBuffer(processedInputSamples.data(), audio_device::ChannelCount_t { 4 }, audio_stream_params::BufferLength_t { 5 }, false);
     outputBuffer->writeToRawBuffer(outputSamples.data(),audio_device::ChannelCount_t { 2 }, audio_stream_params::BufferLength_t { 5 }, false);
     EXPECT_EQ(processedInputSamples, (std::array { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f }));
@@ -341,7 +394,7 @@ TEST_F(AudioEngineTest, process) {
     m_audioEngineMock.m_processedInputBuffer->clear();
     outputBuffer->clear();
 
-    m_audioEngineMock.processInput(*inputBuffer, *outputBuffer);
+    runInputStrips();
     m_audioEngineMock.m_processedInputBuffer->writeToRawBuffer(processedInputSamples.data(), audio_device::ChannelCount_t { 4 }, audio_stream_params::BufferLength_t { 5 }, false);
     outputBuffer->writeToRawBuffer(outputSamples.data(),audio_device::ChannelCount_t { 2 }, audio_stream_params::BufferLength_t { 5 }, false);
     EXPECT_EQ(processedInputSamples, (std::array { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f }));
@@ -354,7 +407,7 @@ TEST_F(AudioEngineTest, process) {
     m_audioEngineMock.m_processedInputBuffer->clear();
     outputBuffer->clear();
 
-    m_audioEngineMock.processInput(*inputBuffer, *outputBuffer);
+    runInputStrips();
     m_audioEngineMock.m_processedInputBuffer->writeToRawBuffer(processedInputSamples.data(), audio_device::ChannelCount_t { 4 }, audio_stream_params::BufferLength_t { 5 }, false);
     outputBuffer->writeToRawBuffer(outputSamples.data(),audio_device::ChannelCount_t { 2 }, audio_stream_params::BufferLength_t { 5 }, false);
     EXPECT_EQ(processedInputSamples, (std::array { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f }));
@@ -365,7 +418,7 @@ TEST_F(AudioEngineTest, process) {
 
     m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(*stereoRouting, *stereoRouting), 0);
 
-    m_audioEngineMock.processInput(*inputBuffer, *outputBuffer);
+    runInputStrips();
     m_audioEngineMock.m_processedInputBuffer->writeToRawBuffer(processedInputSamples.data(), audio_device::ChannelCount_t { 4 }, audio_stream_params::BufferLength_t { 5 }, false);
     outputBuffer->writeToRawBuffer(outputSamples.data(),audio_device::ChannelCount_t { 2 }, audio_stream_params::BufferLength_t { 5 }, false);
     EXPECT_EQ(processedInputSamples, (std::array { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f }));
@@ -381,7 +434,7 @@ TEST_F(AudioEngineTest, process) {
 
     m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(*monoRouting, *stereoRouting), 0);
 
-    m_audioEngineMock.processInput(*inputBuffer, *outputBuffer);
+    runInputStrips();
     m_audioEngineMock.m_processedInputBuffer->writeToRawBuffer(processedInputSamples.data(), audio_device::ChannelCount_t { 4 }, audio_stream_params::BufferLength_t { 5 }, false);
     outputBuffer->writeToRawBuffer(outputSamples.data(),audio_device::ChannelCount_t { 2 }, audio_stream_params::BufferLength_t { 5 }, false);
     EXPECT_EQ(processedInputSamples, (std::array { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f }));
@@ -392,7 +445,9 @@ TEST_F(AudioEngineTest, process) {
         EXPECT_NEAR(outputSamples[i], expectedResult[i], std::numeric_limits<float>::epsilon());
     }
 
-    m_audioEngineMock.m_isRecording = true;
+    // A connected ring gets every block: the input channels, then the output channels
+    ring_audio_buffer::RingAudioBuffer<float> ringAudioBuffer { audio_device::ChannelCount_t { 4 }, audio_stream_params::BufferLength_t { 16 } };
+    ASSERT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<void, std::string> {}));
 
     outputBuffer->clear();
     m_audioEngineMock.process(*inputBuffer, *outputBuffer);
@@ -417,35 +472,24 @@ TEST_F(AudioEngineTest, process) {
         EXPECT_NEAR(rms, m_audioEngineMock.m_outputAudioStats[channel]->rms(), std::numeric_limits<float>::epsilon());
     }
 
-    std::array expectedInputRingAudioBuffer {
-        1.0f,2.0f,3.0f,4.0f,5.0f,  1.0f,2.0f,3.0f,4.0f,5.0f,  1.0f,2.0f,3.0f,4.0f,5.0f,   // ch0
-        6.0f,7.0f,8.0f,9.0f,10.0f, 6.0f,7.0f,8.0f,9.0f,10.0f, 6.0f,7.0f,8.0f,9.0f,10.0f   // ch1
+    std::array expectedRingAudioBuffer {
+        1.0f,2.0f,3.0f,4.0f,5.0f,  1.0f,2.0f,3.0f,4.0f,5.0f,  1.0f,2.0f,3.0f,4.0f,5.0f,           // input ch0
+        6.0f,7.0f,8.0f,9.0f,10.0f, 6.0f,7.0f,8.0f,9.0f,10.0f, 6.0f,7.0f,8.0f,9.0f,10.0f,          // input ch1
+        2.0f,4.0f,6.0f,8.0f,10.0f, 2.0f,4.0f,6.0f,8.0f,10.0f, 2.0f,4.0f,6.0f,8.0f,10.0f,          // output ch0
+        7.0f,9.0f,11.0f,13.0f,15.0f, 7.0f,9.0f,11.0f,13.0f,15.0f, 7.0f,9.0f,11.0f,13.0f,15.0f     // output ch1
     };
 
-    std::array expectedOutputRingAudioBuffer {
-        2.0f,4.0f,6.0f,8.0f,10.0f, 2.0f,4.0f,6.0f,8.0f,10.0f, 2.0f,4.0f,6.0f,8.0f,10.0f,        // ch0
-        7.0f,9.0f,11.0f,13.0f,15.0f, 7.0f,9.0f,11.0f,13.0f,15.0f, 7.0f,9.0f,11.0f,13.0f,15.0f   // ch1
-    };
+    std::array<float, 60> rawRingAudioBuffer {};
+    const auto ringContent { audio_buffer::makeAudioBuffer<float>(4, 0) };
 
-    std::array<float, 30> rawInputRingAudioBuffer {};
-    std::array<float, 30> rawOutputRingAudioBuffer {};
+    EXPECT_TRUE(ringAudioBuffer.dequeue(*ringContent));
+    ringContent->writeToRawBuffer(rawRingAudioBuffer.data(), 4, 15, false);
 
-    auto inputRingAudioBuffer { audio_buffer::makeAudioBuffer<float>(2, 0) };
-    auto outputRingAudioBuffer { audio_buffer::makeAudioBuffer<float>(2, 0) };
-
-    EXPECT_TRUE(m_audioEngineMock.m_inputRingAudioBuffer->dequeue(*inputRingAudioBuffer));
-    EXPECT_TRUE(m_audioEngineMock.m_outputRingAudioBuffer->dequeue(*outputRingAudioBuffer));
-
-    inputRingAudioBuffer->writeToRawBuffer(rawInputRingAudioBuffer.data(), 2, 15, false);
-    outputRingAudioBuffer->writeToRawBuffer(rawOutputRingAudioBuffer.data(), 2, 15, false);
-
-    for (size_t i { 0 }; i < expectedInputRingAudioBuffer.size(); ++i) {
-        EXPECT_NEAR(rawInputRingAudioBuffer[i], expectedInputRingAudioBuffer[i], std::numeric_limits<float>::epsilon()) << i;
+    for (size_t i { 0 }; i < expectedRingAudioBuffer.size(); ++i) {
+        EXPECT_NEAR(rawRingAudioBuffer[i], expectedRingAudioBuffer[i], std::numeric_limits<float>::epsilon()) << i;
     }
 
-    for (size_t i { 0 }; i < expectedOutputRingAudioBuffer.size(); ++i) {
-        EXPECT_NEAR(rawOutputRingAudioBuffer[i], expectedOutputRingAudioBuffer[i], std::numeric_limits<float>::epsilon());
-    }
+    m_audioEngineMock.disconnect(ringAudioBuffer);
 }
 
 // Compares sample by sample and reports only the first difference, instead of thousands of failures
@@ -504,11 +548,38 @@ TEST_F(AudioEngineTest, recordsKnownSignal) {
     mixer->outputName("Program", 0);
     mixer->outputRouting(programRouting, 0);
 
-    const auto recordingPath { std::filesystem::temp_directory_path() / "muesli-radio-recording-test" };
-    std::ignore = std::filesystem::remove_all(recordingPath);
-    ASSERT_TRUE(std::filesystem::create_directories(recordingPath));
+    const auto recordingPathResult { test_helpers::makeTemporaryDirectory("recording-test") };
+    ASSERT_TRUE(recordingPathResult.has_value()) << recordingPathResult.error();
+    const auto& recordingPath { recordingPathResult.value() };
 
-    ASSERT_EQ(m_audioEngineMock.startRecording(audio_format::AudioFormat::Float32, recordingPath), (std::expected<void, std::string> {}));
+    // Records the way AudioRecorderManager does, with the functions it calls: a recorder for each side, whose files are
+    // named and routed after the mixer channels, and a ring connected to every channel of the engine's blocks
+    const auto audioStreamParams { m_audioEngineMock.audioStreamParams() };
+    ASSERT_TRUE(audioStreamParams.has_value()) << audioStreamParams.error();
+    const auto sampleRate { audioStreamParams.value()->m_sampleRate };
+    const auto inputChannelCount { audio_stream_params::inputChannelCount(*audioStreamParams.value()) };
+    const auto outputChannelCount { audio_stream_params::outputChannelCount(*audioStreamParams.value()) };
+
+    auto inputRecorderResult { audio_recorder::makeRoutedAudioRecorder(sampleRate, audio_format::AudioFormat::Float32, recordingPath,
+        { mixer->inputName(0), mixer->inputName(1) }, { mixer->inputRouting(0).first, mixer->inputRouting(1).first }, inputChannelCount) };
+    ASSERT_TRUE(inputRecorderResult.has_value()) << inputRecorderResult.error();
+    auto inputRecorder { std::move(inputRecorderResult).value() };
+    ASSERT_NE(inputRecorder, nullptr);
+
+    auto outputRecorderResult { audio_recorder::makeRoutedAudioRecorder(sampleRate, audio_format::AudioFormat::Float32, recordingPath,
+        { mixer->outputName(0) }, { mixer->outputRouting(0) }, outputChannelCount) };
+    ASSERT_TRUE(outputRecorderResult.has_value()) << outputRecorderResult.error();
+    auto outputRecorder { std::move(outputRecorderResult).value() };
+    ASSERT_NE(outputRecorder, nullptr);
+
+    // Room for the whole recording, so that no block is dropped whenever the writes happen
+    auto ringAudioBufferResult { ring_audio_buffer::makeRingAudioBuffer<float>(inputChannelCount + outputChannelCount,
+        kBlockLength * audio_stream_params::BufferLength_t { kBlockCount }) };
+    ASSERT_TRUE(ringAudioBufferResult.has_value()) << ringAudioBufferResult.error();
+    const auto ringAudioBuffer { std::move(ringAudioBufferResult).value() };
+    ASSERT_EQ(m_audioEngineMock.connectOutput(*ringAudioBuffer, 0), (std::expected<void, std::string> {}));
+
+    const auto recordedBuffer { audio_buffer::makeAudioBuffer<float>(0, 0) };
 
     // A saw on the mic and a slower ramp on the music, so a swapped or missing channel shows
     const auto micSample { [] (const std::size_t frame) { return static_cast<float>(frame % 64) / 64.0f - 0.5f; } };
@@ -544,6 +615,11 @@ TEST_F(AudioEngineTest, recordsKnownSignal) {
         outputBuffer->clear();
         audioCallback(*inputBuffer, *outputBuffer);
 
+        // What the write task does every 500 ms. The last block is left for the stop below
+        if (block + 1 < kBlockCount) {
+            EXPECT_TRUE(audio_recorder::writeAudio(*ringAudioBuffer, inputRecorder.get(), outputRecorder.get(), inputChannelCount, *recordedBuffer));
+        }
+
         const auto left { outputBuffer->view(0).m_leftMono };
         const auto right { outputBuffer->view(1).m_leftMono };
 
@@ -553,10 +629,13 @@ TEST_F(AudioEngineTest, recordsKnownSignal) {
         }
     }
 
-    // Writes what was recorded to the files, then closes them
-    EXPECT_TRUE(m_audioEngineMock.write());
-    m_audioEngineMock.stopRecording();
-    m_audioEngineMock.finalizeRecording();
+    // Stops the way AudioRecorderManager does: once the engine no longer writes to the ring, the final write records the
+    // last block, and the files close
+    m_audioEngineMock.disconnect(*ringAudioBuffer);
+    EXPECT_TRUE(audio_recorder::writeAudio(*ringAudioBuffer, inputRecorder.get(), outputRecorder.get(), inputChannelCount, *recordedBuffer));
+
+    inputRecorder.reset();
+    outputRecorder.reset();
 
     expectSamples(deviceOutput, expectedProgram);
 
@@ -573,4 +652,188 @@ TEST_F(AudioEngineTest, recordsKnownSignal) {
     expectSamples(programFile.value(), expectedProgram);
 
     std::ignore = std::filesystem::remove_all(recordingPath);
+}
+
+TEST_F(AudioEngineTest, audioStreamParams) {
+    allowDeviceCalls(m_audioEngineMock);
+
+    EXPECT_EQ(m_audioEngineMock.audioStreamParams(), std::unexpected { std::string { "Audio stream is not running" } });
+
+    m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
+
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, 1024, 44100), (std::expected<void, std::string> {}));
+
+    // The parameters the stream runs with
+    const auto audioStreamParams { m_audioEngineMock.audioStreamParams() };
+    ASSERT_TRUE(audioStreamParams.has_value()) << audioStreamParams.error();
+    EXPECT_EQ(audioStreamParams.value(), m_audioEngineMock.m_audioStreamParams);
+
+    // A stream change replaces them, and whoever got the previous ones can still read them
+    ASSERT_EQ(m_audioEngineMock.startStream(std::nullopt, std::nullopt, "output", 1024, 48000), (std::expected<void, std::string> {}));
+    EXPECT_NE(audioStreamParams.value(), m_audioEngineMock.m_audioStreamParams);
+    EXPECT_EQ(audioStreamParams.value()->m_sampleRate, 44100);
+    EXPECT_EQ(m_audioEngineMock.m_audioStreamParams->m_sampleRate, 48000);
+}
+
+TEST_F(AudioEngineTest, connectOutput) {
+    allowDeviceCalls(m_audioEngineMock);
+
+    m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
+
+    // No stream, no channels
+    ring_audio_buffer::RingAudioBuffer<float> stereoRing { audio_device::ChannelCount_t { 2 }, audio_stream_params::BufferLength_t { 16 } };
+    EXPECT_EQ(m_audioEngineMock.connectOutput(stereoRing, 0), std::unexpected { std::string { "Ring channels are out of the stream's channels" } });
+
+    // 2 input channels, then 2 output channels
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, 1024, 44100), (std::expected<void, std::string> {}));
+
+    ring_audio_buffer::RingAudioBuffer<float> wideRing { audio_device::ChannelCount_t { 5 }, audio_stream_params::BufferLength_t { 16 } };
+    EXPECT_EQ(m_audioEngineMock.connectOutput(wideRing, 0), std::unexpected { std::string { "Ring channels are out of the stream's channels" } });
+    EXPECT_EQ(m_audioEngineMock.connectOutput(stereoRing, 3), std::unexpected { std::string { "Ring channels are out of the stream's channels" } });
+
+    // The output channels
+    EXPECT_EQ(m_audioEngineMock.connectOutput(stereoRing, 2), (std::expected<void, std::string> {}));
+    m_audioEngineMock.disconnect(stereoRing);
+}
+
+// Every connected ring gets whole blocks of its own channels, until it's disconnected
+TEST_F(AudioEngineTest, connectedRingsGetTheirChannels) {
+    allowDeviceCalls(m_audioEngineMock);
+
+    m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
+
+    constexpr auto kBlockLength { audio_stream_params::BufferLength_t { 1024 } };
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, kBlockLength, 44100), (std::expected<void, std::string> {}));
+
+    // Input 1 at a quarter of its level into both output channels
+    const auto& mixer { m_audioEngineMock.audioMixer() };
+    const audio_mixer::ChannelRouting stereoRouting { audio_mixer::Routing_t { 0 }, audio_mixer::Routing_t { 1 } };
+
+    mixer->inputRouting(std::make_pair(audio_mixer::ChannelRouting { audio_mixer::Routing_t { 1 } }, stereoRouting), 0);
+    mixer->inputGain(0.25f, 0);
+    mixer->outputRouting(stereoRouting, 0);
+
+    // 1 on input 0 and 2 on input 1, so 0.5 on both outputs
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<float>(2, kBlockLength) };
+    std::ranges::fill(inputBuffer->view(0).m_leftMono, 1.0f);
+    std::ranges::fill(inputBuffer->view(1).m_leftMono, 2.0f);
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<float>(2, kBlockLength) };
+
+    ring_audio_buffer::RingAudioBuffer<float> everyChannel { audio_device::ChannelCount_t { 4 }, kBlockLength * 4 };
+    ring_audio_buffer::RingAudioBuffer<float> outputChannels { audio_device::ChannelCount_t { 2 }, kBlockLength * 4 };
+    ring_audio_buffer::RingAudioBuffer<float> secondInput { audio_device::ChannelCount_t { 1 }, kBlockLength * 4 };
+
+    ASSERT_EQ(m_audioEngineMock.connectOutput(everyChannel, 0), (std::expected<void, std::string> {}));
+    ASSERT_EQ(m_audioEngineMock.connectOutput(outputChannels, 2), (std::expected<void, std::string> {}));
+    ASSERT_EQ(m_audioEngineMock.connectOutput(secondInput, 1), (std::expected<void, std::string> {}));
+
+    const auto runBlock { [this, &inputBuffer, &outputBuffer] () {
+        // The device layer clears the output before every callback
+        outputBuffer->clear();
+        m_audioEngineMock.process(*inputBuffer, *outputBuffer);
+    } };
+
+    runBlock();
+    runBlock();
+
+    // Gets nothing from the next block
+    m_audioEngineMock.disconnect(outputChannels);
+    runBlock();
+
+    expectRing(everyChannel, { 1.0f, 2.0f, 0.5f, 0.5f }, 3 * kBlockLength);
+    expectRing(outputChannels, { 0.5f, 0.5f }, 2 * kBlockLength);
+    expectRing(secondInput, { 2.0f }, 3 * kBlockLength);
+
+    m_audioEngineMock.disconnect(everyChannel);
+    m_audioEngineMock.disconnect(secondInput);
+}
+
+// An input routing past the input channels doesn't reach the output channels, which follow them in the engine's buffer
+TEST_F(AudioEngineTest, inputRoutingStaysAmongInputChannels) {
+    allowDeviceCalls(m_audioEngineMock);
+
+    m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
+
+    constexpr auto kBlockLength { audio_stream_params::BufferLength_t { 1024 } };
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, kBlockLength, 44100), (std::expected<void, std::string> {}));
+
+    // There are 2 input channels: channel 2 is the first output channel of the engine's buffer
+    const auto& mixer { m_audioEngineMock.audioMixer() };
+    const audio_mixer::ChannelRouting stereoRouting { audio_mixer::Routing_t { 0 }, audio_mixer::Routing_t { 1 } };
+
+    mixer->inputRouting(std::make_pair(audio_mixer::ChannelRouting { audio_mixer::Routing_t { 2 } }, stereoRouting), 0);
+    mixer->outputRouting(stereoRouting, 0);
+
+    // The output channels start from what the device hands over
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<float>(2, kBlockLength) };
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<float>(2, kBlockLength) };
+    std::ranges::fill(outputBuffer->view(0).m_leftMono, 0.5f);
+    std::ranges::fill(outputBuffer->view(1).m_leftMono, 0.5f);
+
+    m_audioEngineMock.process(*inputBuffer, *outputBuffer);
+
+    // Unchanged: the strip didn't mix the output back into itself
+    EXPECT_TRUE(std::ranges::all_of(outputBuffer->view(0).m_leftMono, [] (const float sample) { return sample == 0.5f; }));
+    EXPECT_TRUE(std::ranges::all_of(outputBuffer->view(1).m_leftMono, [] (const float sample) { return sample == 0.5f; }));
+}
+
+// The rings were connected to the channels of the previous stream, which the new one may not have
+TEST_F(AudioEngineTest, streamChangeDisconnects) {
+    allowDeviceCalls(m_audioEngineMock);
+
+    m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
+
+    constexpr auto kBlockLength { audio_stream_params::BufferLength_t { 1024 } };
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, kBlockLength, 44100), (std::expected<void, std::string> {}));
+
+    ring_audio_buffer::RingAudioBuffer<float> ringAudioBuffer { audio_device::ChannelCount_t { 4 }, kBlockLength * 4 };
+    ASSERT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<void, std::string> {}));
+
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, kBlockLength, 44100), (std::expected<void, std::string> {}));
+
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<float>(2, kBlockLength) };
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<float>(2, kBlockLength) };
+    m_audioEngineMock.process(*inputBuffer, *outputBuffer);
+
+    expectRing(ringAudioBuffer, { 0.0f, 0.0f, 0.0f, 0.0f }, 0);
+
+    // Its connection is free: the ring can connect to the new stream
+    EXPECT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<void, std::string> {}));
+    m_audioEngineMock.disconnect(ringAudioBuffer);
+}
+
+// The miniaudio wrapper hands what a loopback stream captures over as the output: it goes through the output strips, and
+// reaches the rings
+TEST_F(AudioEngineTest, loopbackCaptureGoesThroughOutputStrips) {
+    allowDeviceCalls(m_audioEngineMock);
+
+    m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
+
+    constexpr auto kBlockLength { audio_stream_params::BufferLength_t { 1024 } };
+    ASSERT_EQ(m_audioEngineMock.startStream(std::nullopt, std::nullopt, "output", kBlockLength, 44100), (std::expected<void, std::string> {}));
+
+    const auto& mixer { m_audioEngineMock.audioMixer() };
+    mixer->outputRouting(audio_mixer::ChannelRouting { audio_mixer::Routing_t { 0 }, audio_mixer::Routing_t { 1 } }, 0);
+    mixer->outputGain(0.5f, 0);
+
+    ring_audio_buffer::RingAudioBuffer<float> ringAudioBuffer { audio_device::ChannelCount_t { 2 }, kBlockLength };
+    ASSERT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<void, std::string> {}));
+
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<float>(0, 0) };
+    const auto captureBuffer { audio_buffer::makeAudioBuffer<float>(2, kBlockLength) };
+    std::ranges::fill(captureBuffer->view(0).m_leftMono, 1.0f);
+    std::ranges::fill(captureBuffer->view(1).m_leftMono, -1.0f);
+
+    m_audioEngineMock.process(*inputBuffer, *captureBuffer);
+
+    EXPECT_TRUE(std::ranges::all_of(captureBuffer->view(0).m_leftMono, [] (const float sample) { return sample == 0.5f; }));
+    EXPECT_TRUE(std::ranges::all_of(captureBuffer->view(1).m_leftMono, [] (const float sample) { return sample == -0.5f; }));
+    expectRing(ringAudioBuffer, { 0.5f, -0.5f }, kBlockLength);
+
+    m_audioEngineMock.disconnect(ringAudioBuffer);
 }

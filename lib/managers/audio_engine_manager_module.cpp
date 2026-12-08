@@ -37,8 +37,14 @@ public:
                                    ae::audio_stream_params::BufferLength_t bufferLength,
                                    ae::audio_device::SampleRate_t sampleRate) -> ats::Result<std::expected<void, std::string>>;
 
-    [[nodiscard]] auto startRecording(ae::audio_format::AudioFormat format, std::filesystem::path path) -> std::expected<void, std::string>;
-                  auto stopRecording() -> void;
+    // For managers that need the engine's audio: the parameters of the stream a ring connected with connectOutput() follows
+    [[nodiscard]] auto audioStreamParams() -> ats::Result<std::expected<std::shared_ptr<const ae::audio_stream_params::AudioStreamParams>, std::string>>;
+
+    // See AudioEngine::connectOutput() and AudioEngine::disconnect(). Neither touches the audio library, so both run on the
+    // calling thread, holding m_taskMutex to keep stream changes out
+    [[nodiscard]] auto connectOutput(ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer,
+                                     ae::audio_device::ChannelCount_t firstChannel) -> std::expected<void, std::string>;
+                  auto disconnect(const ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer) -> void;
 
     [[nodiscard]] auto inputChannelName(std::string channelName, ae::audio_device::ChannelCount_t channelCount) -> ats::Result<void>;
     [[nodiscard]] auto inputChannelName(ae::audio_device::ChannelCount_t channelCount) -> ats::Result<std::string>;
@@ -80,7 +86,6 @@ private:
     LoggerManager& m_loggerManager;
     ae::audio_library_wrapper::LogCallback m_logCallback;
     std::unique_ptr<ae::AudioEngine> m_audioEngine;
-    std::optional<ats::Dependency> m_writeTaskDependency;
 #ifdef _WIN32
     // Set by audioDriver() before its task is enqueued
     std::atomic_bool m_isAsioRequested { false };

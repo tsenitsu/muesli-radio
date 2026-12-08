@@ -98,13 +98,45 @@ AudioRecorder::AudioRecorder([[maybe_unused]]const audio_device::SampleRate_t sa
     }
 }
 
-auto AudioRecorder::write(const audio_buffer::AudioBuffer<float> &audioBuffer) const -> bool {
+auto AudioRecorder::write(const audio_buffer::AudioBuffer<float> &audioBuffer, const audio_device::ChannelCount_t firstChannel) const -> bool {
     auto writeResult { true };
     for (const auto [writer, routing]: std::ranges::views::zip(m_writers, m_routing)) {
-        writeResult &= writer->write(audioBuffer.view(routing.m_leftMono.value(), routing.m_right));
+        writeResult &= writer->write(audioBuffer.view(routing.m_leftMono.value(), routing.m_right, firstChannel));
     }
 
     return writeResult;
+}
+
+auto makeRoutedAudioRecorder(const audio_device::SampleRate_t sampleRate, const audio_format::AudioFormat format, const std::filesystem::path& path,
+    const std::vector<std::string>& fileNames, const std::vector<audio_mixer::ChannelRouting>& routingList,
+    const audio_device::ChannelCount_t channelCount) -> std::expected<std::unique_ptr<AudioRecorder>, std::string> {
+    auto sideRoutingList { routingList };
+
+    // Past the side's channels the ring holds the other side's, or none: like the engine, the recorder skips such a routing
+    for (auto& routing : sideRoutingList) {
+        if (audio_device::ChannelCount_t { routing.m_leftMono.value_or(0) } >= channelCount
+            or audio_device::ChannelCount_t { routing.m_right.value_or(0) } >= channelCount) {
+            routing = audio_mixer::ChannelRouting {};
+        }
+    }
+
+    const auto isRouted { std::ranges::any_of(sideRoutingList, [] (const auto& routing) { return routing.isMono() or routing.isStereo(); }) };
+
+    if (not isRouted) {
+        return nullptr;
+    }
+
+    return makeAudioRecorder(sampleRate, format, path, fileNames, sideRoutingList);
+}
+
+auto writeAudio(ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer, const AudioRecorder* inputRecorder, const AudioRecorder* outputRecorder,
+                const audio_device::ChannelCount_t firstOutputChannel, audio_buffer::AudioBuffer<float>& audioBuffer) -> bool {
+    if (not ringAudioBuffer.dequeue(audioBuffer)) {
+        return false;
+    }
+
+    return (inputRecorder == nullptr or inputRecorder->write(audioBuffer, 0))
+       and (outputRecorder == nullptr or outputRecorder->write(audioBuffer, firstOutputChannel));
 }
 
 }

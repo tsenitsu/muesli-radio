@@ -76,6 +76,7 @@ add_library(audio-engine
         miniaudio_library_wrapper.cpp
         channel_routing.cpp
         audio_recorder.cpp
+        audio_connections.cpp
 )
 
 target_custom_compiler_options(audio-engine)
@@ -98,6 +99,7 @@ target_sources(audio-engine
         ring_audio_buffer_module.cpp
         audio_writer_module.cpp
         audio_recorder_module.cpp
+        audio_connections_module.cpp
 )
 
 target_link_libraries(audio-engine PRIVATE miniaudio logger utils)

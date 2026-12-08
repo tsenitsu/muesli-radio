@@ -19,8 +19,7 @@ AudioEngineManager::AudioEngineManager(ats::AsyncTaskScheduler& scheduler, Logge
     m_taskMutex {},
     m_loggerManager { loggerManager },
     m_logCallback { [this] (std::optional<logger::LogEntry> entry) { m_loggerManager.enqueueLogEntry(std::move(entry)); } },
-    m_audioEngine { nullptr },
-    m_writeTaskDependency { std::nullopt } {
+    m_audioEngine { nullptr } {
     if (auto audioEngineResult { ae::makeAudioEngine(m_logCallback) }; not audioEngineResult.has_value()) {
         throw std::runtime_error { std::string { std::format("Error creating audio engine: {}", audioEngineResult.error()) } };
     } else {
@@ -29,7 +28,6 @@ AudioEngineManager::AudioEngineManager(ats::AsyncTaskScheduler& scheduler, Logge
 }
 
 AudioEngineManager::~AudioEngineManager() {
-    stopRecording();
     waitForAllTasks();
 
 #ifdef _WIN32
@@ -69,8 +67,6 @@ auto AudioEngineManager::audioDriver() -> ats::Result<std::expected<ae::audio_dr
 }
 
 auto AudioEngineManager::audioDriver(const ae::audio_driver::AudioDriver newAudioDriver) -> ats::Result<std::expected<void, std::string>> {
-    stopRecording();
-
 #ifdef _WIN32
     // Engine tasks enqueued for the previous driver may still be pending on other threads:
     // none of them may run once the engine holds an ASIO driver
@@ -163,8 +159,6 @@ auto AudioEngineManager::startStream(std::optional<std::string> inputDeviceName,
                                      std::optional<std::string> loopbackDeviceName,
                                      const ae::audio_stream_params::BufferLength_t bufferLength,
                                      const ae::audio_device::SampleRate_t sampleRate) -> ats::Result<std::expected<void, std::string>> {
-    stopRecording();
-
     auto task { ats::makeAtomicTask([this, inputName = std::move(inputDeviceName), outputName = std::move(outputDeviceName), loopbackName = std::move(loopbackDeviceName), bufferLength, sampleRate] () mutable {
         std::lock_guard lock { m_taskMutex };
         return m_audioEngine->startStream(std::move(inputName), std::move(outputName), std::move(loopbackName), bufferLength, sampleRate);
@@ -176,78 +170,27 @@ auto AudioEngineManager::startStream(std::optional<std::string> inputDeviceName,
     return result;
 }
 
-ats::ResumableTask<void> write(std::chrono::milliseconds triggerInterval, std::mutex& mutex, const std::unique_ptr<ae::AudioEngine>& audioEngine) {
-    std::unique_lock writeLock { mutex, std::defer_lock };
-    auto writeResult { false };
-    auto triggerTime { std::chrono::steady_clock::now() + triggerInterval };
+auto AudioEngineManager::audioStreamParams() -> ats::Result<std::expected<std::shared_ptr<const ae::audio_stream_params::AudioStreamParams>, std::string>> {
+    auto task { ats::makeAtomicTask([this] () {
+        std::lock_guard lock { m_taskMutex };
+        return m_audioEngine->audioStreamParams();
+    }) };
 
-    while (true) {
-        // This needs to be placed before the write operation otherwise the audio buffer to write
-        // is empty. Need to get some samples in the audio buffer
-        while (std::chrono::steady_clock::now() < triggerTime)
-            co_await std::suspend_always {};
+    auto result { task->result() };
+    enqueueEngineTask(std::move(task));
 
-        writeLock.lock();
-        writeResult = audioEngine->write();
-        writeLock.unlock();
-
-        if (not writeResult) co_return;
-
-        triggerTime += triggerInterval;
-        co_await std::suspend_always {};
-    }
+    return result;
 }
 
-auto AudioEngineManager::startRecording(const ae::audio_format::AudioFormat format, std::filesystem::path recordingPath) -> std::expected<void, std::string> {
-    stopRecording();
-
-    auto startRecordingTask { ats::makeAtomicTask([this, format, path = std::move(recordingPath)] () mutable {
-        std::lock_guard lock { m_taskMutex };
-        return m_audioEngine->startRecording(format, std::move(path));
-    }) };
-
-    const auto startRecordingResult { startRecordingTask->result() };
-    enqueueEngineTask(std::move(startRecordingTask));
-
-    if (auto taskResult { startRecordingResult.get() }; not taskResult.has_value()) {
-        return taskResult;
-    }
-
-    // The write task never touches the audio library, so it can run on any thread
-    std::unique_ptr<ats::AsyncTask> writeTask { ats::makeResumableTask<void>(write(std::chrono::milliseconds { 500 }, m_taskMutex, m_audioEngine)) };
-    m_writeTaskDependency = writeTask->dependency();
-
-    enqueueTasks(std::move(writeTask));
-
-    return {};
+auto AudioEngineManager::connectOutput(ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer,
+                                       const ae::audio_device::ChannelCount_t firstChannel) -> std::expected<void, std::string> {
+    std::lock_guard lock { m_taskMutex };
+    return m_audioEngine->connectOutput(ringAudioBuffer, firstChannel);
 }
 
-auto AudioEngineManager::stopRecording() -> void {
-    auto stopRecordingTask { ats::makeAtomicTask([this] () {
-        std::lock_guard lock { m_taskMutex };
-        m_audioEngine->stopRecording();
-    }) };
-
-    const auto stopRecordingTaskDependency { stopRecordingTask->dependency() };
-    enqueueEngineTask(std::move(stopRecordingTask));
-
-    stopRecordingTaskDependency.wait();
-
-    if (m_writeTaskDependency.has_value()) {
-        m_writeTaskDependency->wait();
-    }
-
-    m_writeTaskDependency.reset();
-
-    auto finalizeRecordingTask { ats::makeAtomicTask([this] () {
-        std::lock_guard lock { m_taskMutex };
-        m_audioEngine->finalizeRecording();
-    }) };
-
-    const auto finalizeRecordingTaskDependency { finalizeRecordingTask->dependency() };
-    enqueueEngineTask(std::move(finalizeRecordingTask));
-
-    finalizeRecordingTaskDependency.wait();
+auto AudioEngineManager::disconnect(const ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer) -> void {
+    std::lock_guard lock { m_taskMutex };
+    m_audioEngine->disconnect(ringAudioBuffer);
 }
 
 auto AudioEngineManager::inputChannelName(std::string channelName, const ae::audio_device::ChannelCount_t channelCount) -> ats::Result<void> {

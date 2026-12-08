@@ -61,4 +61,28 @@ export namespace test_helpers {
     return samples;
 }
 
+// A fresh, empty directory for one test's files, under the system's temporary directory so the build tree stays clean.
+// The test removes it when it's done; whatever a failed run left behind is removed the next time
+[[nodiscard]] auto makeTemporaryDirectory(const std::string_view name) -> std::expected<std::filesystem::path, std::string> {
+    std::error_code error {};
+    auto path { std::filesystem::temp_directory_path(error) };
+
+    if (error) {
+        return std::unexpected { std::format("No temporary directory: {}", error.message()) };
+    }
+
+    path /= std::format("muesli-radio-{}", name);
+    std::ignore = std::filesystem::remove_all(path, error);
+
+    if (not error) {
+        std::ignore = std::filesystem::create_directories(path, error);
+    }
+
+    if (error) {
+        return std::unexpected { std::format("Could not create {}: {}", path.string(), error.message()) };
+    }
+
+    return path;
+}
+
 }

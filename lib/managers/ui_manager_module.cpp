@@ -5,6 +5,7 @@ import std;
 import main_window;
 import audio_device;
 import audio_engine_manager;
+import audio_recorder_manager;
 import channel_routing;
 
 namespace managers {
@@ -16,7 +17,7 @@ struct InputRowState {
 
 export class UiManager final {
 public:
-    explicit UiManager(std::expected<AudioEngineManager*, std::string>&& engineManagerResult);
+    explicit UiManager(std::expected<AudioEngineManager*, std::string>&& engineManagerResult, AudioRecorderManager* audioRecorderManager);
     auto run() const -> void;
 
 private:
@@ -34,6 +35,7 @@ private:
     [[nodiscard]] auto canPairDevices(std::optional<unsigned int> inputIndex, std::optional<unsigned int> outputIndex) const -> bool;
 
     AudioEngineManager* m_audioEngineManager;
+    AudioRecorderManager* m_audioRecorderManager;
     std::vector<audio_engine::audio_device::AudioDeviceSummary> m_inputAudioDeviceSummaryList;
     std::vector<audio_engine::audio_device::AudioDeviceSummary> m_outputAudioDeviceSummaryList;
     std::optional<unsigned int> m_selectedSampleRateIndex;
@@ -51,6 +53,7 @@ private:
     std::unique_ptr<ui::components::MainWindow> m_mainWindow;
 };
 
-export [[nodiscard]] auto makeUiManager(std::expected<AudioEngineManager*, std::string>&& engineManagerResult) -> std::unique_ptr<UiManager>;
+export [[nodiscard]] auto makeUiManager(std::expected<AudioEngineManager*, std::string>&& engineManagerResult,
+                                        AudioRecorderManager* audioRecorderManager) -> std::unique_ptr<UiManager>;
 
 }

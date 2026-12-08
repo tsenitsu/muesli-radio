@@ -103,4 +103,10 @@ export [[nodiscard]] auto makeAudioStreamParams(audio_device::SampleRate_t sampl
 
 export [[nodiscard]] auto toString(const AudioStreamParams& audioStreamParams) -> std::string;
 
+// The channels the audio callback gets as its input: none for an output or a loopback stream
+export [[nodiscard]] auto inputChannelCount(const AudioStreamParams& audioStreamParams) -> audio_device::ChannelCount_t;
+
+// The channels of the audio callback's output. A loopback stream's captured channels arrive there
+export [[nodiscard]] auto outputChannelCount(const AudioStreamParams& audioStreamParams) -> audio_device::ChannelCount_t;
+
 }

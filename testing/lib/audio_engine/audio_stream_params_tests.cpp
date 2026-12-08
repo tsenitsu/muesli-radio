@@ -319,3 +319,34 @@ TEST(AudioStreamParams, loopbackAudioStreamParamsToString) {
     EXPECT_FALSE(text.contains("input channels"));
     EXPECT_FALSE(text.contains("output channels"));
 }
+
+TEST(AudioStreamParams, channelCounts) {
+    constexpr audio_device::SampleRate_t sampleRate { 48000 };
+    constexpr auto format { audio_format::AudioFormat::Float32 };
+    constexpr audio_stream_params::BufferLength_t bufferLength { 2048 };
+    constexpr audio_stream_params::PeriodSize_t periodSize { 3 };
+    const audio_stream_params::DeviceSelection inputSelection { test_helpers::makeDeviceId(2), 3 };
+    const audio_stream_params::DeviceSelection outputSelection { test_helpers::makeDeviceId(3), 4 };
+    const audio_stream_params::DeviceSelection loopbackSelection { test_helpers::makeDeviceId(5), 2 };
+
+    const auto input { audio_stream_params::makeAudioStreamParams(sampleRate, format, bufferLength, periodSize, inputSelection) };
+    ASSERT_TRUE(input.has_value());
+    EXPECT_EQ(audio_stream_params::inputChannelCount(*input.value()), 3);
+    EXPECT_EQ(audio_stream_params::outputChannelCount(*input.value()), 0);
+
+    const auto output { audio_stream_params::makeAudioStreamParams(sampleRate, format, bufferLength, periodSize, std::nullopt, outputSelection) };
+    ASSERT_TRUE(output.has_value());
+    EXPECT_EQ(audio_stream_params::inputChannelCount(*output.value()), 0);
+    EXPECT_EQ(audio_stream_params::outputChannelCount(*output.value()), 4);
+
+    const auto duplex { audio_stream_params::makeAudioStreamParams(sampleRate, format, bufferLength, periodSize, inputSelection, outputSelection) };
+    ASSERT_TRUE(duplex.has_value());
+    EXPECT_EQ(audio_stream_params::inputChannelCount(*duplex.value()), 3);
+    EXPECT_EQ(audio_stream_params::outputChannelCount(*duplex.value()), 4);
+
+    // What a loopback stream captures reaches the audio callback as its output
+    const auto loopback { audio_stream_params::makeAudioStreamParams(sampleRate, format, bufferLength, periodSize, std::nullopt, std::nullopt, loopbackSelection) };
+    ASSERT_TRUE(loopback.has_value());
+    EXPECT_EQ(audio_stream_params::inputChannelCount(*loopback.value()), 0);
+    EXPECT_EQ(audio_stream_params::outputChannelCount(*loopback.value()), 2);
+}

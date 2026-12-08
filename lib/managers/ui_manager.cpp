@@ -36,8 +36,9 @@ auto makeMenuItems(const Range& range, Proj projection) -> std::vector<ui::compo
     return items;
 }
 
-UiManager::UiManager(std::expected<AudioEngineManager*, std::string>&& engineManagerResult)
+UiManager::UiManager(std::expected<AudioEngineManager*, std::string>&& engineManagerResult, AudioRecorderManager* audioRecorderManager)
  :  m_audioEngineManager { nullptr },
+    m_audioRecorderManager { audioRecorderManager },
     m_inputAudioDeviceSummaryList {},
     m_outputAudioDeviceSummaryList {},
     m_selectedSampleRateIndex { std::nullopt },
@@ -61,7 +62,7 @@ UiManager::UiManager(std::expected<AudioEngineManager*, std::string>&& engineMan
     }
 
     m_audioEngineManager = engineManagerResult.value();
-    if (m_audioEngineManager == nullptr) {
+    if (m_audioEngineManager == nullptr or m_audioRecorderManager == nullptr) {
         m_mainWindow->enableControls(false);
         m_mainWindow->postToast("An error occurred while trying to initialize the audio engine");
         return;
@@ -103,6 +104,8 @@ auto UiManager::setupDriverDropdown(std::pair<int, std::string> defaultDriver) -
             );
         },
         [this](const unsigned int id, std::string_view) {
+            m_audioRecorderManager->stopRecording();
+
             if (auto taskResult { m_audioEngineManager->audioDriver(audio_engine::audio_driver::availableAudioDrivers[id]).get() };
                 not taskResult.has_value()) {
                 // The engine keeps its previous driver, and so does the dropdown
@@ -263,6 +266,8 @@ auto UiManager::setupOpenDevicesButton() -> void {
             localOutputRoutingList = audio_engine::audio_mixer::makeStereoRoutingList(0);
         }
 
+        m_audioRecorderManager->stopRecording();
+
         auto taskResult { m_audioEngineManager->startStream(
             std::move(inputDeviceName),
             std::move(outputDeviceName),
@@ -407,7 +412,7 @@ auto UiManager::setupRecordingToggle() const -> void {
         }
 
         if (toggleOn) {
-            if (auto taskResult { m_audioEngineManager->startRecording(
+            if (auto taskResult { m_audioRecorderManager->startRecording(
                     audio_engine::audio_format::availableRecordingFormats[m_selectedSampleFormatIndex.value()],
                     m_selectedFolder) };
                 not taskResult.has_value()) {
@@ -419,7 +424,7 @@ auto UiManager::setupRecordingToggle() const -> void {
             return true;
         }
 
-        m_audioEngineManager->stopRecording();
+        m_audioRecorderManager->stopRecording();
         m_mainWindow->enableControls(true);
         m_mainWindow->postToast("Recording stopped");
         return true;
@@ -482,8 +487,9 @@ auto UiManager::run() const -> void {
     m_mainWindow->run();
 }
 
-auto makeUiManager(std::expected<AudioEngineManager*, std::string>&& engineManagerResult) -> std::unique_ptr<UiManager> {
-    return std::make_unique<UiManager>(std::move(engineManagerResult));
+auto makeUiManager(std::expected<AudioEngineManager*, std::string>&& engineManagerResult,
+                   AudioRecorderManager* audioRecorderManager) -> std::unique_ptr<UiManager> {
+    return std::make_unique<UiManager>(std::move(engineManagerResult), audioRecorderManager);
 }
 
 }

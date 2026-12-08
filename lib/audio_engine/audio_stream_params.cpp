@@ -156,4 +156,24 @@ auto toString(const AudioStreamParams& audioStreamParams) -> std::string {
     return params;
 }
 
+auto inputChannelCount(const AudioStreamParams& audioStreamParams) -> audio_device::ChannelCount_t {
+    if (const auto* inputParams { dynamic_cast<const InputAudioStreamParams*>(&audioStreamParams) }; inputParams != nullptr) {
+        return inputParams->m_numberOfInputChannels;
+    }
+
+    return 0;
+}
+
+auto outputChannelCount(const AudioStreamParams& audioStreamParams) -> audio_device::ChannelCount_t {
+    if (const auto* outputParams { dynamic_cast<const OutputAudioStreamParams*>(&audioStreamParams) }; outputParams != nullptr) {
+        return outputParams->m_numberOfOutputChannels;
+    }
+
+    if (const auto* loopbackParams { dynamic_cast<const LoopbackAudioStreamParams*>(&audioStreamParams) }; loopbackParams != nullptr) {
+        return loopbackParams->m_numberOfLoopbackChannels;
+    }
+
+    return 0;
+}
+
 }

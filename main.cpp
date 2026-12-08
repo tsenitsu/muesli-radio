@@ -1,6 +1,7 @@
 import std;
 
 import audio_engine_manager;
+import audio_recorder_manager;
 
 import logger;
 import logger_manager;
@@ -19,6 +20,8 @@ auto main() -> int {
     std::unique_ptr<managers::LoggerManager> loggerManager { nullptr };
     std::unique_ptr<AsyncTaskScheduler> asyncTaskScheduler { nullptr };
     std::unique_ptr<managers::AudioEngineManager> audioEngineManager { nullptr };
+    // Destroyed before the engine manager it records from
+    std::unique_ptr<managers::AudioRecorderManager> audioRecorderManager { nullptr };
 
     if (auto asyncTaskSchedulerResult { makeAsyncTaskScheduler(4) }; not asyncTaskSchedulerResult.has_value()) {
         result = std::unexpected { asyncTaskSchedulerResult.error() };
@@ -46,9 +49,18 @@ auto main() -> int {
                 result = audioEngineManager.get();
             }
         }
+
+        if (result.has_value()) {
+            if (auto audioRecorderManagerResult { managers::makeAudioRecorderManager(*asyncTaskScheduler, *audioEngineManager) };
+                not audioRecorderManagerResult.has_value()) {
+                result = std::unexpected { std::move(audioRecorderManagerResult.error()) };
+            } else {
+                audioRecorderManager.swap(audioRecorderManagerResult.value());
+            }
+        }
     }
 
-    const auto uiManager { managers::makeUiManager(std::move(result)) };
+    const auto uiManager { managers::makeUiManager(std::move(result), audioRecorderManager.get()) };
     uiManager->run();
 
     return 0;

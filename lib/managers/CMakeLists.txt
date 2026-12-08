@@ -1,5 +1,6 @@
 add_library(managers
         audio_engine_manager.cpp
+        audio_recorder_manager.cpp
         ui_manager.cpp
         logger_manager.cpp
 )
@@ -11,6 +12,7 @@ target_sources(managers
         FILE_SET cxx_modules
         TYPE CXX_MODULES
         FILES audio_engine_manager_module.cpp
+        audio_recorder_manager_module.cpp
         ui_manager_module.cpp
         logger_manager_module.cpp
 )
