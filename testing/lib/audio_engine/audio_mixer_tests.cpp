@@ -247,9 +247,18 @@ TEST_F(AudioMixerTest, mix) {
     EXPECT_EQ(outputSamples, (std::array { 1, 2, 3, 4, 5, 1, 2, 3, 4, 5 }));
     outputBuffer->clear();
 
-    // Input stereo, output mono
+    // Input stereo, output mono: the average of left and right
     m_audioMixerMock.mix(inputBuffer->view(0, 1), outputBuffer->view(0));
     outputBuffer->writeToRawBuffer(outputSamples.data(), 2, 5, false);
 
     EXPECT_EQ(outputSamples, (std::array { 3, 4, 5, 6, 7, 0, 0, 0, 0, 0 }));
+    outputBuffer->clear();
+
+    // A mono input, then a stereo input, into the same mono output: the stereo one adds its average, and what the mono
+    // one put there stays as it is
+    m_audioMixerMock.mix(inputBuffer->view(0), outputBuffer->view(0));
+    m_audioMixerMock.mix(inputBuffer->view(0, 1), outputBuffer->view(0));
+    outputBuffer->writeToRawBuffer(outputSamples.data(), 2, 5, false);
+
+    EXPECT_EQ(outputSamples, (std::array { 4, 6, 8, 10, 12, 0, 0, 0, 0, 0 }));
 }

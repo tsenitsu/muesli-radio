@@ -68,10 +68,10 @@ public:
             std::ranges::transform(input.m_right, output.m_right, output.m_right.begin(), std::plus {});
         // Stereo input and mono output
         } else if (inputIsStereo and not outputIsStereo) {
-            std::ranges::transform(input.m_leftMono, output.m_leftMono, output.m_leftMono.begin(), std::plus {});
-            std::ranges::transform(input.m_right, output.m_leftMono, output.m_leftMono.begin(), std::plus {});
-
-            std::ranges::transform(output.m_leftMono, output.m_leftMono.begin(), [] (T sample) { return sample / T { 2 }; });
+            // The average of left and right, added to what the output already holds
+            for (auto&& [left, right, mono] : std::views::zip(input.m_leftMono, input.m_right, output.m_leftMono)) {
+                mono += (left + right) / T { 2 };
+            }
         // Mono input and stereo output
         } else if (not inputIsStereo and outputIsStereo) {
             std::ranges::transform(input.m_leftMono, output.m_leftMono, output.m_leftMono.begin(), std::plus {});
