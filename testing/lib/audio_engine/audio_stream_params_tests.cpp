@@ -20,27 +20,19 @@ TEST(AudioStreamParams, createInputAudioStreamParams) {
 
     ASSERT_TRUE(audioStreamParams.has_value());
 
-    EXPECT_NO_THROW({
-        const auto& inputAudioStreamParams { dynamic_cast<audio_stream_params::InputAudioStreamParams&>(*audioStreamParams.value()) };
+    const auto& params { *audioStreamParams.value() };
 
-        EXPECT_EQ(inputAudioStreamParams.m_sampleRate, 44100);
-        EXPECT_EQ(inputAudioStreamParams.m_format, format);
-        EXPECT_EQ(inputAudioStreamParams.m_bufferLength, bufferLength);
-        EXPECT_EQ(inputAudioStreamParams.m_inputDeviceId, inputDeviceId);
-        EXPECT_EQ(inputAudioStreamParams.m_numberOfInputChannels, numberOfInputChannels);
-    });
+    EXPECT_EQ(params.type(), audio_stream_params::AudioStreamType::Input);
+    EXPECT_EQ(params.m_sampleRate, 44100);
+    EXPECT_EQ(params.m_format, format);
+    EXPECT_EQ(params.m_bufferLength, bufferLength);
 
-    EXPECT_THROW({
-        [[maybe_unused]] const auto& outputAudioStreamParams { dynamic_cast<audio_stream_params::OutputAudioStreamParams&>(*audioStreamParams.value()) };
-    }, std::bad_cast);
+    ASSERT_TRUE(params.m_input.has_value());
+    EXPECT_EQ(params.m_input->m_deviceId, inputDeviceId);
+    EXPECT_EQ(params.m_input->m_channelCount, numberOfInputChannels);
 
-    EXPECT_THROW({
-        [[maybe_unused]] const auto& duplexAudioStreamParams { dynamic_cast<audio_stream_params::DuplexAudioStreamParams&>(*audioStreamParams.value()) };
-    }, std::bad_cast);
-
-    EXPECT_THROW({
-        [[maybe_unused]] const auto& loopbackAudioStreamParams { dynamic_cast<audio_stream_params::LoopbackAudioStreamParams&>(*audioStreamParams.value()) };
-    }, std::bad_cast);
+    EXPECT_FALSE(params.m_output.has_value());
+    EXPECT_FALSE(params.m_loopback.has_value());
 }
 
 TEST(AudioStreamParams, createOutputAudioStreamParams) {
@@ -56,27 +48,19 @@ TEST(AudioStreamParams, createOutputAudioStreamParams) {
 
     ASSERT_TRUE(audioStreamParams.has_value());
 
-    EXPECT_THROW({
-        [[maybe_unused]] const auto& inputAudioStreamParams { dynamic_cast<audio_stream_params::InputAudioStreamParams&>(*audioStreamParams.value()) };
-    }, std::bad_cast);
+    const auto& params { *audioStreamParams.value() };
 
-    EXPECT_NO_THROW({
-        const auto& outputAudioStreamParams { dynamic_cast<audio_stream_params::OutputAudioStreamParams&>(*audioStreamParams.value()) };
+    EXPECT_EQ(params.type(), audio_stream_params::AudioStreamType::Output);
+    EXPECT_EQ(params.m_sampleRate, 44100);
+    EXPECT_EQ(params.m_format, format);
+    EXPECT_EQ(params.m_bufferLength, bufferLength);
 
-        EXPECT_EQ(outputAudioStreamParams.m_sampleRate, 44100);
-        EXPECT_EQ(outputAudioStreamParams.m_format, format);
-        EXPECT_EQ(outputAudioStreamParams.m_bufferLength, bufferLength);
-        EXPECT_EQ(outputAudioStreamParams.m_outputDeviceId, outputDeviceId);
-        EXPECT_EQ(outputAudioStreamParams.m_numberOfOutputChannels, numberOfOutputChannels);
-    });
+    ASSERT_TRUE(params.m_output.has_value());
+    EXPECT_EQ(params.m_output->m_deviceId, outputDeviceId);
+    EXPECT_EQ(params.m_output->m_channelCount, numberOfOutputChannels);
 
-    EXPECT_THROW({
-        [[maybe_unused]] const auto& duplexAudioStreamParams { dynamic_cast<audio_stream_params::DuplexAudioStreamParams&>(*audioStreamParams.value()) };
-    }, std::bad_cast);
-
-    EXPECT_THROW({
-        [[maybe_unused]] const auto& loopbackAudioStreamParams { dynamic_cast<audio_stream_params::LoopbackAudioStreamParams&>(*audioStreamParams.value()) };
-    }, std::bad_cast);
+    EXPECT_FALSE(params.m_input.has_value());
+    EXPECT_FALSE(params.m_loopback.has_value());
 }
 
 TEST(AudioStreamParams, createDuplexAudioStreamParams) {
@@ -95,29 +79,22 @@ TEST(AudioStreamParams, createDuplexAudioStreamParams) {
 
     ASSERT_TRUE(audioStreamParams.has_value());
 
-    EXPECT_NO_THROW({
-        [[maybe_unused]] const auto& inputStreamParams { dynamic_cast<audio_stream_params::InputAudioStreamParams&>(*audioStreamParams.value()) };
-    });
+    const auto& params { *audioStreamParams.value() };
 
-    EXPECT_NO_THROW({
-        [[maybe_unused]] const auto& outputStreamParams { dynamic_cast<audio_stream_params::OutputAudioStreamParams&>(*audioStreamParams.value()) };
-    });
+    EXPECT_EQ(params.type(), audio_stream_params::AudioStreamType::Duplex);
+    EXPECT_EQ(params.m_sampleRate, 44100);
+    EXPECT_EQ(params.m_format, format);
+    EXPECT_EQ(params.m_bufferLength, bufferLength);
 
-    EXPECT_NO_THROW({
-        const auto& duplexAudioStreamParams { dynamic_cast<audio_stream_params::DuplexAudioStreamParams&>(*audioStreamParams.value()) };
+    ASSERT_TRUE(params.m_input.has_value());
+    EXPECT_EQ(params.m_input->m_deviceId, inputDeviceId);
+    EXPECT_EQ(params.m_input->m_channelCount, numberOfInputChannels);
 
-        EXPECT_EQ(duplexAudioStreamParams.m_sampleRate, 44100);
-        EXPECT_EQ(duplexAudioStreamParams.m_format, format);
-        EXPECT_EQ(duplexAudioStreamParams.m_bufferLength, bufferLength);
-        EXPECT_EQ(duplexAudioStreamParams.m_inputDeviceId, inputDeviceId);
-        EXPECT_EQ(duplexAudioStreamParams.m_numberOfInputChannels, numberOfInputChannels);
-        EXPECT_EQ(duplexAudioStreamParams.m_outputDeviceId, outputDeviceId);
-        EXPECT_EQ(duplexAudioStreamParams.m_numberOfOutputChannels, numberOfOutputChannels);
-    });
+    ASSERT_TRUE(params.m_output.has_value());
+    EXPECT_EQ(params.m_output->m_deviceId, outputDeviceId);
+    EXPECT_EQ(params.m_output->m_channelCount, numberOfOutputChannels);
 
-    EXPECT_THROW({
-        [[maybe_unused]] const auto& loopbackAudioStreamParams { dynamic_cast<audio_stream_params::LoopbackAudioStreamParams&>(*audioStreamParams.value()) };
-    }, std::bad_cast);
+    EXPECT_FALSE(params.m_loopback.has_value());
 }
 
 TEST(AudioStreamParams, createLoopbackAudioStreamParams) {
@@ -133,28 +110,20 @@ TEST(AudioStreamParams, createLoopbackAudioStreamParams) {
 
     ASSERT_TRUE(audioStreamParams.has_value());
 
-    EXPECT_NO_THROW({
-        const auto& loopbackAudioStreamParams { dynamic_cast<audio_stream_params::LoopbackAudioStreamParams&>(*audioStreamParams.value()) };
+    const auto& params { *audioStreamParams.value() };
 
-        EXPECT_EQ(loopbackAudioStreamParams.m_sampleRate, 48000);
-        EXPECT_EQ(loopbackAudioStreamParams.m_format, format);
-        EXPECT_EQ(loopbackAudioStreamParams.m_bufferLength, bufferLength);
-        EXPECT_EQ(loopbackAudioStreamParams.m_periodSize, periodSize);
-        EXPECT_EQ(loopbackAudioStreamParams.m_loopbackDeviceId, loopbackDeviceId);
-        EXPECT_EQ(loopbackAudioStreamParams.m_numberOfLoopbackChannels, numberOfLoopbackChannels);
-    });
+    EXPECT_EQ(params.type(), audio_stream_params::AudioStreamType::Loopback);
+    EXPECT_EQ(params.m_sampleRate, 48000);
+    EXPECT_EQ(params.m_format, format);
+    EXPECT_EQ(params.m_bufferLength, bufferLength);
+    EXPECT_EQ(params.m_periodSize, periodSize);
 
-    EXPECT_THROW({
-        [[maybe_unused]] const auto& inputAudioStreamParams { dynamic_cast<audio_stream_params::InputAudioStreamParams&>(*audioStreamParams.value()) };
-    }, std::bad_cast);
+    ASSERT_TRUE(params.m_loopback.has_value());
+    EXPECT_EQ(params.m_loopback->m_deviceId, loopbackDeviceId);
+    EXPECT_EQ(params.m_loopback->m_channelCount, numberOfLoopbackChannels);
 
-    EXPECT_THROW({
-        [[maybe_unused]] const auto& outputAudioStreamParams { dynamic_cast<audio_stream_params::OutputAudioStreamParams&>(*audioStreamParams.value()) };
-    }, std::bad_cast);
-
-    EXPECT_THROW({
-        [[maybe_unused]] const auto& duplexAudioStreamParams { dynamic_cast<audio_stream_params::DuplexAudioStreamParams&>(*audioStreamParams.value()) };
-    }, std::bad_cast);
+    EXPECT_FALSE(params.m_input.has_value());
+    EXPECT_FALSE(params.m_output.has_value());
 }
 
 TEST(AudioStreamParams, invalidAudioStreamParams) {
@@ -331,22 +300,22 @@ TEST(AudioStreamParams, channelCounts) {
 
     const auto input { audio_stream_params::makeAudioStreamParams(sampleRate, format, bufferLength, periodSize, inputSelection) };
     ASSERT_TRUE(input.has_value());
-    EXPECT_EQ(audio_stream_params::inputChannelCount(*input.value()), 3);
-    EXPECT_EQ(audio_stream_params::outputChannelCount(*input.value()), 0);
+    EXPECT_EQ(input.value()->inputChannelCount(), 3);
+    EXPECT_EQ(input.value()->outputChannelCount(), 0);
 
     const auto output { audio_stream_params::makeAudioStreamParams(sampleRate, format, bufferLength, periodSize, std::nullopt, outputSelection) };
     ASSERT_TRUE(output.has_value());
-    EXPECT_EQ(audio_stream_params::inputChannelCount(*output.value()), 0);
-    EXPECT_EQ(audio_stream_params::outputChannelCount(*output.value()), 4);
+    EXPECT_EQ(output.value()->inputChannelCount(), 0);
+    EXPECT_EQ(output.value()->outputChannelCount(), 4);
 
     const auto duplex { audio_stream_params::makeAudioStreamParams(sampleRate, format, bufferLength, periodSize, inputSelection, outputSelection) };
     ASSERT_TRUE(duplex.has_value());
-    EXPECT_EQ(audio_stream_params::inputChannelCount(*duplex.value()), 3);
-    EXPECT_EQ(audio_stream_params::outputChannelCount(*duplex.value()), 4);
+    EXPECT_EQ(duplex.value()->inputChannelCount(), 3);
+    EXPECT_EQ(duplex.value()->outputChannelCount(), 4);
 
     // What a loopback stream captures reaches the audio callback as its output
     const auto loopback { audio_stream_params::makeAudioStreamParams(sampleRate, format, bufferLength, periodSize, std::nullopt, std::nullopt, loopbackSelection) };
     ASSERT_TRUE(loopback.has_value());
-    EXPECT_EQ(audio_stream_params::inputChannelCount(*loopback.value()), 0);
-    EXPECT_EQ(audio_stream_params::outputChannelCount(*loopback.value()), 2);
+    EXPECT_EQ(loopback.value()->inputChannelCount(), 0);
+    EXPECT_EQ(loopback.value()->outputChannelCount(), 2);
 }

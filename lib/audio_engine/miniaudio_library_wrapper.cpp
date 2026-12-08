@@ -6,6 +6,22 @@ import logger;
 
 namespace audio_engine::audio_library_wrapper {
 
+namespace {
+
+// A loopback stream captures from a playback device
+auto toMaDeviceType(const audio_stream_params::AudioStreamType streamType) -> ma_device_type {
+    switch (streamType) {
+        case audio_stream_params::AudioStreamType::Input:    return ma_device_type_capture;
+        case audio_stream_params::AudioStreamType::Output:   return ma_device_type_playback;
+        case audio_stream_params::AudioStreamType::Duplex:   return ma_device_type_duplex;
+        case audio_stream_params::AudioStreamType::Loopback: return ma_device_type_loopback;
+    }
+
+    std::unreachable();
+}
+
+}
+
 MiniaudioLibraryWrapper::MiniaudioLibraryWrapper(const LogCallback& logCallback, const audio_driver::AudioDriver audioDriver)
  :  AudioLibraryWrapper { logCallback },
     m_backend { nullptr },
@@ -146,10 +162,7 @@ auto MiniaudioLibraryWrapper::openStream(const audio_stream_params::AudioStreamP
         return true;
     } };
 
-    ma_device_config deviceConfig {};
-    // At this point we do not know the device type: it does not matter because
-    // we can override it later on
-    deviceConfig = ma_device_config_init(ma_device_type_duplex);
+    ma_device_config deviceConfig { ma_device_config_init(toMaDeviceType(audioStreamParams.type())) };
 
     deviceConfig.pContext                   = &m_context;
     deviceConfig.dataCallback               = miniaudioAudioCallback;
@@ -163,53 +176,44 @@ auto MiniaudioLibraryWrapper::openStream(const audio_stream_params::AudioStreamP
     m_inputAudioBuffer = audio_buffer::makeAudioBuffer<float>(0, 0);
     m_outputAudioBuffer = audio_buffer::makeAudioBuffer<float>(0, 0);
 
-    try {
-        const auto& inputParams { dynamic_cast<const audio_stream_params::InputAudioStreamParams&>(audioStreamParams) };
+    if (const auto& inputParams { audioStreamParams.m_input }; inputParams.has_value()) {
+        m_inputAudioBuffer = audio_buffer::makeAudioBuffer<float>(inputParams->m_channelCount, audioStreamParams.m_bufferLength);
 
-        m_inputAudioBuffer = audio_buffer::makeAudioBuffer<float>(inputParams.m_numberOfInputChannels, inputParams.m_bufferLength);
-
-        if (not assignDeviceId(inputParams.m_inputDeviceId, "Input", inputDeviceId))
+        if (not assignDeviceId(inputParams->m_deviceId, "Input", inputDeviceId))
             return false;
 
         deviceConfig.capture.pDeviceID  = &inputDeviceId;
 
-        deviceConfig.capture.format     = audio_format::toMaFormat(inputParams.m_format).value();
-        deviceConfig.capture.channels   = inputParams.m_numberOfInputChannels;
+        deviceConfig.capture.format     = audio_format::toMaFormat(audioStreamParams.m_format).value();
+        deviceConfig.capture.channels   = inputParams->m_channelCount;
         deviceConfig.capture.shareMode  = ma_share_mode_shared;
-        deviceConfig.deviceType         = ma_device_type_capture;
-    } catch ([[maybe_unused]] const std::bad_cast& e) {}
+    }
 
-    try {
-        const auto& outputParams { dynamic_cast<const audio_stream_params::OutputAudioStreamParams&>(audioStreamParams) };
+    if (const auto& outputParams { audioStreamParams.m_output }; outputParams.has_value()) {
+        m_outputAudioBuffer = audio_buffer::makeAudioBuffer<float>(outputParams->m_channelCount, audioStreamParams.m_bufferLength);
 
-        m_outputAudioBuffer = audio_buffer::makeAudioBuffer<float>(outputParams.m_numberOfOutputChannels, outputParams.m_bufferLength);
-
-        if (not assignDeviceId(outputParams.m_outputDeviceId, "Output", outputDeviceId))
+        if (not assignDeviceId(outputParams->m_deviceId, "Output", outputDeviceId))
             return false;
 
         deviceConfig.playback.pDeviceID = &outputDeviceId;
 
-        deviceConfig.playback.format    = audio_format::toMaFormat(outputParams.m_format).value();
-        deviceConfig.playback.channels  = outputParams.m_numberOfOutputChannels;
+        deviceConfig.playback.format    = audio_format::toMaFormat(audioStreamParams.m_format).value();
+        deviceConfig.playback.channels  = outputParams->m_channelCount;
         deviceConfig.playback.shareMode = ma_share_mode_shared;
-        deviceConfig.deviceType         = deviceConfig.deviceType == ma_device_type_capture ? ma_device_type_duplex : ma_device_type_playback;
-    } catch ([[maybe_unused]] const std::bad_cast& e) {}
+    }
 
-    try {
-        const auto& loopbackParams { dynamic_cast<const audio_stream_params::LoopbackAudioStreamParams&>(audioStreamParams) };
+    if (const auto& loopbackParams { audioStreamParams.m_loopback }; loopbackParams.has_value()) {
+        m_inputAudioBuffer = audio_buffer::makeAudioBuffer<float>(loopbackParams->m_channelCount, audioStreamParams.m_bufferLength);
 
-        m_inputAudioBuffer = audio_buffer::makeAudioBuffer<float>(loopbackParams.m_numberOfLoopbackChannels, loopbackParams.m_bufferLength);
-
-        if (not assignDeviceId(loopbackParams.m_loopbackDeviceId, "Loopback", loopbackDeviceId))
+        if (not assignDeviceId(loopbackParams->m_deviceId, "Loopback", loopbackDeviceId))
             return false;
 
         deviceConfig.capture.pDeviceID = &loopbackDeviceId;
 
-        deviceConfig.capture.format    = audio_format::toMaFormat(loopbackParams.m_format).value();
-        deviceConfig.capture.channels  = loopbackParams.m_numberOfLoopbackChannels;
+        deviceConfig.capture.format    = audio_format::toMaFormat(audioStreamParams.m_format).value();
+        deviceConfig.capture.channels  = loopbackParams->m_channelCount;
         deviceConfig.capture.shareMode = ma_share_mode_shared;
-        deviceConfig.deviceType        = ma_device_type_loopback;
-    } catch ([[maybe_unused]] const std::bad_cast& e) {}
+    }
 
     if (const auto deviceInitResult { ma_device_init(&deviceConfig, &m_device) }; deviceInitResult != MA_SUCCESS) {
         return false;

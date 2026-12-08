@@ -9,88 +9,46 @@ namespace audio_engine::audio_stream_params {
 export using BufferLength_t = unsigned int;
 export using PeriodSize_t = unsigned int;
 
-export class AudioStreamParams {
-public:
-    AudioStreamParams(audio_device::SampleRate_t sampleRate,
-              audio_format::AudioFormat format,
-              BufferLength_t bufferLength,
-              PeriodSize_t periodSize);
-
-    virtual ~AudioStreamParams() = default;
-
-    audio_device::SampleRate_t m_sampleRate;
-    audio_format::AudioFormat m_format;
-    BufferLength_t m_bufferLength;
-    PeriodSize_t m_periodSize;
-
-protected:
-    AudioStreamParams() = default;
-};
-
-export class InputAudioStreamParams: virtual public AudioStreamParams {
-public:
-    InputAudioStreamParams(audio_device::SampleRate_t sampleRate,
-            audio_format::AudioFormat format,
-            BufferLength_t bufferLength,
-            PeriodSize_t periodSize,
-            const audio_device::DeviceId& inputDeviceId,
-            audio_device::ChannelCount_t numberOfInputChannels);
-
-    audio_device::DeviceId m_inputDeviceId;
-    audio_device::ChannelCount_t m_numberOfInputChannels;
-
-protected:
-    InputAudioStreamParams(const audio_device::DeviceId& inputDeviceId,
-            audio_device::ChannelCount_t numberOfInputChannels);
-};
-
-export class OutputAudioStreamParams: virtual public AudioStreamParams {
-public:
-    OutputAudioStreamParams(audio_device::SampleRate_t sampleRate,
-                audio_format::AudioFormat format,
-                BufferLength_t bufferLength,
-                PeriodSize_t periodSize,
-                const audio_device::DeviceId& outputDeviceId,
-                audio_device::ChannelCount_t numberOfOutputChannels);
-
-    audio_device::DeviceId m_outputDeviceId;
-    audio_device::ChannelCount_t m_numberOfOutputChannels;
-
-protected:
-    OutputAudioStreamParams(const audio_device::DeviceId& outputDeviceId,
-                audio_device::ChannelCount_t numberOfOutputChannels);
-};
-
-export class DuplexAudioStreamParams final: public InputAudioStreamParams,
-                                      public OutputAudioStreamParams {
-public:
-    DuplexAudioStreamParams(audio_device::SampleRate_t sampleRate,
-            audio_format::AudioFormat format,
-            BufferLength_t bufferLength,
-            PeriodSize_t periodSize,
-            const audio_device::DeviceId& inputDeviceId,
-            audio_device::ChannelCount_t numberOfInputChannels,
-            const audio_device::DeviceId& outputDeviceId,
-            audio_device::ChannelCount_t numberOfOutputChannels);
-};
-
-export class LoopbackAudioStreamParams final: public AudioStreamParams {
-public:
-    LoopbackAudioStreamParams(audio_device::SampleRate_t sampleRate,
-            audio_format::AudioFormat format,
-            BufferLength_t bufferLength,
-            PeriodSize_t periodSize,
-            const audio_device::DeviceId& loopbackDeviceId,
-            audio_device::ChannelCount_t numberOfLoopbackChannels);
-
-    audio_device::DeviceId m_loopbackDeviceId;
-    audio_device::ChannelCount_t m_numberOfLoopbackChannels;
+export enum class AudioStreamType {
+    Input,
+    Output,
+    Duplex,
+    Loopback
 };
 
 export struct DeviceSelection {
     DeviceSelection(audio_device::DeviceId deviceId, audio_device::ChannelCount_t channelCount);
     audio_device::DeviceId m_deviceId;
     audio_device::ChannelCount_t m_channelCount;
+};
+
+// makeAudioStreamParams() sets a valid combination of devices: an input, an output, both, or a loopback alone
+export class AudioStreamParams final {
+public:
+    AudioStreamParams(audio_device::SampleRate_t sampleRate,
+              audio_format::AudioFormat format,
+              BufferLength_t bufferLength,
+              PeriodSize_t periodSize,
+              std::optional<DeviceSelection> input,
+              std::optional<DeviceSelection> output,
+              std::optional<DeviceSelection> loopback);
+
+    // Follows from the devices that are set: a duplex stream has an input and an output
+    [[nodiscard]] auto type() const noexcept -> AudioStreamType;
+
+    // The channels the audio callback gets as its input: none for an output or a loopback stream
+    [[nodiscard]] auto inputChannelCount() const noexcept -> audio_device::ChannelCount_t;
+
+    // The channels of the audio callback's output. A loopback stream's captured channels arrive there
+    [[nodiscard]] auto outputChannelCount() const noexcept -> audio_device::ChannelCount_t;
+
+    audio_device::SampleRate_t m_sampleRate;
+    audio_format::AudioFormat m_format;
+    BufferLength_t m_bufferLength;
+    PeriodSize_t m_periodSize;
+    std::optional<DeviceSelection> m_input;
+    std::optional<DeviceSelection> m_output;
+    std::optional<DeviceSelection> m_loopback;
 };
 
 export [[nodiscard]] auto makeAudioStreamParams(audio_device::SampleRate_t sampleRate,
@@ -102,11 +60,5 @@ export [[nodiscard]] auto makeAudioStreamParams(audio_device::SampleRate_t sampl
                 const std::optional<DeviceSelection>& loopback = std::nullopt) -> std::expected<std::unique_ptr<AudioStreamParams>, std::string>;
 
 export [[nodiscard]] auto toString(const AudioStreamParams& audioStreamParams) -> std::string;
-
-// The channels the audio callback gets as its input: none for an output or a loopback stream
-export [[nodiscard]] auto inputChannelCount(const AudioStreamParams& audioStreamParams) -> audio_device::ChannelCount_t;
-
-// The channels of the audio callback's output. A loopback stream's captured channels arrive there
-export [[nodiscard]] auto outputChannelCount(const AudioStreamParams& audioStreamParams) -> audio_device::ChannelCount_t;
 
 }

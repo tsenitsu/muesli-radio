@@ -61,8 +61,8 @@ auto AudioRecorderManager::startRecording(const ae::audio_format::AudioFormat fo
 
     const auto& audioStreamParams { *audioStreamParamsResult.value() };
     const auto sampleRate { audioStreamParams.m_sampleRate };
-    const auto inputChannelCount { ae::audio_stream_params::inputChannelCount(audioStreamParams) };
-    const auto outputChannelCount { ae::audio_stream_params::outputChannelCount(audioStreamParams) };
+    const auto inputChannelCount { audioStreamParams.inputChannelCount() };
+    const auto outputChannelCount { audioStreamParams.outputChannelCount() };
 
     auto inputRecorderResult { makeInputRecorder(inputChannelCount, sampleRate, format, path) };
 

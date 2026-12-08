@@ -325,8 +325,8 @@ auto AudioEngine::getDeviceSelection(const std::optional<std::string>& deviceNam
 }
 
 auto AudioEngine::replaceStream(std::shared_ptr<const audio_stream_params::AudioStreamParams> streamParams) -> std::expected<void, std::string> {
-    const auto inputChannelCount { audio_stream_params::inputChannelCount(*streamParams) };
-    const auto outputChannelCount { audio_stream_params::outputChannelCount(*streamParams) };
+    const auto inputChannelCount { streamParams->inputChannelCount() };
+    const auto outputChannelCount { streamParams->outputChannelCount() };
     const auto bufferLength { streamParams->m_bufferLength };
 
     // Everything that can fail is built before the running stream is touched

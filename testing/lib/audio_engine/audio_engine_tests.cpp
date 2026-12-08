@@ -557,8 +557,8 @@ TEST_F(AudioEngineTest, recordsKnownSignal) {
     const auto audioStreamParams { m_audioEngineMock.audioStreamParams() };
     ASSERT_TRUE(audioStreamParams.has_value()) << audioStreamParams.error();
     const auto sampleRate { audioStreamParams.value()->m_sampleRate };
-    const auto inputChannelCount { audio_stream_params::inputChannelCount(*audioStreamParams.value()) };
-    const auto outputChannelCount { audio_stream_params::outputChannelCount(*audioStreamParams.value()) };
+    const auto inputChannelCount { audioStreamParams.value()->inputChannelCount() };
+    const auto outputChannelCount { audioStreamParams.value()->outputChannelCount() };
 
     auto inputRecorderResult { audio_recorder::makeRoutedAudioRecorder(sampleRate, audio_format::AudioFormat::Float32, recordingPath,
         { mixer->inputName(0), mixer->inputName(1) }, { mixer->inputRouting(0).first, mixer->inputRouting(1).first }, inputChannelCount) };

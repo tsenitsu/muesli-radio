@@ -172,11 +172,11 @@ auto RtAudioLibraryWrapper::openStream(const audio_stream_params::AudioStreamPar
         return false;
     }
 
-    const auto* inputParams { dynamic_cast<const audio_stream_params::InputAudioStreamParams*>(&audioStreamParams) };
-    const auto* outputParams { dynamic_cast<const audio_stream_params::OutputAudioStreamParams*>(&audioStreamParams) };
+    const auto& inputParams { audioStreamParams.m_input };
+    const auto& outputParams { audioStreamParams.m_output };
 
-    // Loopback parameters are neither: ASIO has no loopback
-    if (inputParams == nullptr and outputParams == nullptr) {
+    // A loopback stream has neither: ASIO has no loopback
+    if (not inputParams.has_value() and not outputParams.has_value()) {
         logMessage(logger::LogLevel::Error, "RtAudio streams need input and/or output parameters: loopback is not supported");
         return false;
     }
@@ -200,15 +200,15 @@ auto RtAudioLibraryWrapper::openStream(const audio_stream_params::AudioStreamPar
     std::optional<RtAudio::StreamParameters> inputParameters {};
     std::optional<RtAudio::StreamParameters> outputParameters {};
 
-    if (inputParams != nullptr) {
-        inputParameters = toStreamParameters(inputParams->m_inputDeviceId, inputParams->m_numberOfInputChannels, "Input");
+    if (inputParams.has_value()) {
+        inputParameters = toStreamParameters(inputParams->m_deviceId, inputParams->m_channelCount, "Input");
 
         if (not inputParameters.has_value())
             return false;
     }
 
-    if (outputParams != nullptr) {
-        outputParameters = toStreamParameters(outputParams->m_outputDeviceId, outputParams->m_numberOfOutputChannels, "Output");
+    if (outputParams.has_value()) {
+        outputParameters = toStreamParameters(outputParams->m_deviceId, outputParams->m_channelCount, "Output");
 
         if (not outputParameters.has_value())
             return false;
@@ -263,12 +263,12 @@ auto RtAudioLibraryWrapper::openStream(const audio_stream_params::AudioStreamPar
                                                        m_devicePeriod, m_blockLength, addedLatency));
     }
 
-    m_inputAudioBuffer = inputParams != nullptr
-        ? audio_buffer::makeAudioBuffer<float>(inputParams->m_numberOfInputChannels, m_blockLength)
+    m_inputAudioBuffer = inputParams.has_value()
+        ? audio_buffer::makeAudioBuffer<float>(inputParams->m_channelCount, m_blockLength)
         : audio_buffer::makeAudioBuffer<float>(0, 0);
 
-    m_outputAudioBuffer = outputParams != nullptr
-        ? audio_buffer::makeAudioBuffer<float>(outputParams->m_numberOfOutputChannels, m_blockLength)
+    m_outputAudioBuffer = outputParams.has_value()
+        ? audio_buffer::makeAudioBuffer<float>(outputParams->m_channelCount, m_blockLength)
         : audio_buffer::makeAudioBuffer<float>(0, 0);
 
     m_audioCallback = audioCallback;

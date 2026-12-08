@@ -52,8 +52,8 @@ public:
         return m_audioMixer;
     }
 
-    // The parameters of the running stream: audio_stream_params::inputChannelCount() and outputChannelCount() tell what a
-    // ring connected with connectOutput() receives. Fails when no stream is running
+    // The parameters of the running stream: their inputChannelCount() and outputChannelCount() tell what a ring connected
+    // with connectOutput() receives. Fails when no stream is running
     [[nodiscard]] auto audioStreamParams() const -> std::expected<std::shared_ptr<const audio_stream_params::AudioStreamParams>, std::string>;
 
     // From the next block on, the audio callback writes channels [firstChannel, firstChannel + ringAudioBuffer.numberOfChannels())

@@ -2,79 +2,54 @@ module audio_stream_params;
 
 namespace audio_engine::audio_stream_params {
 
-AudioStreamParams::AudioStreamParams(const audio_device::SampleRate_t sampleRate,
-                        const audio_format::AudioFormat format,
-                        const BufferLength_t bufferLength,
-                        const PeriodSize_t periodSize)
- :  m_sampleRate { sampleRate },
-    m_format { format },
-    m_bufferLength { bufferLength },
-    m_periodSize { periodSize }
-{}
-
-InputAudioStreamParams::InputAudioStreamParams(const audio_device::SampleRate_t sampleRate,
-                const audio_format::AudioFormat format,
-                const BufferLength_t bufferLength,
-                const PeriodSize_t periodSize,
-                const audio_device::DeviceId& inputDeviceId,
-                const audio_device::ChannelCount_t numberOfInputChannels)
- :  AudioStreamParams { sampleRate, format, bufferLength, periodSize },
-    m_inputDeviceId { inputDeviceId },
-    m_numberOfInputChannels { numberOfInputChannels }
-{}
-
-InputAudioStreamParams::InputAudioStreamParams(const audio_device::DeviceId& inputDeviceId,
-                const audio_device::ChannelCount_t numberOfInputChannels)
- :  m_inputDeviceId { inputDeviceId },
-    m_numberOfInputChannels { numberOfInputChannels }
-{}
-
-OutputAudioStreamParams::OutputAudioStreamParams(const audio_device::SampleRate_t sampleRate,
-                    const audio_format::AudioFormat format,
-                    const BufferLength_t bufferLength,
-                    const PeriodSize_t periodSize,
-                    const audio_device::DeviceId& outputDeviceId,
-                    const audio_device::ChannelCount_t numberOfOutputChannels)
- :  AudioStreamParams { sampleRate, format, bufferLength, periodSize },
-    m_outputDeviceId { outputDeviceId },
-    m_numberOfOutputChannels { numberOfOutputChannels }
-{}
-
-OutputAudioStreamParams::OutputAudioStreamParams(const audio_device::DeviceId& outputDeviceId,
-                    const audio_device::ChannelCount_t numberOfOutputChannels)
- :  m_outputDeviceId { outputDeviceId },
-    m_numberOfOutputChannels { numberOfOutputChannels }
-{}
-
-DuplexAudioStreamParams::DuplexAudioStreamParams(const audio_device::SampleRate_t sampleRate,
-                    const audio_format::AudioFormat format,
-                    const BufferLength_t bufferLength,
-                    const PeriodSize_t periodSize,
-                    const audio_device::DeviceId& inputDeviceId,
-                    const audio_device::ChannelCount_t numberOfInputChannels,
-                    const audio_device::DeviceId& outputDeviceId,
-                    const audio_device::ChannelCount_t numberOfOutputChannels)
- :  AudioStreamParams { sampleRate, format, bufferLength, periodSize },
-    InputAudioStreamParams { inputDeviceId, numberOfInputChannels },
-    OutputAudioStreamParams { outputDeviceId, numberOfOutputChannels }
-{}
-
 DeviceSelection::DeviceSelection(audio_device::DeviceId deviceId,
                                  const audio_device::ChannelCount_t channelCount)
  :  m_deviceId { std::move(deviceId) },
     m_channelCount { channelCount }
 {}
 
-LoopbackAudioStreamParams::LoopbackAudioStreamParams(const audio_device::SampleRate_t sampleRate,
-                    const audio_format::AudioFormat format,
-                    const BufferLength_t bufferLength,
-                    const PeriodSize_t periodSize,
-                    const audio_device::DeviceId& loopbackDeviceId,
-                    const audio_device::ChannelCount_t numberOfLoopbackChannels)
- :  AudioStreamParams { sampleRate, format, bufferLength, periodSize },
-    m_loopbackDeviceId { loopbackDeviceId },
-    m_numberOfLoopbackChannels { numberOfLoopbackChannels }
+AudioStreamParams::AudioStreamParams(const audio_device::SampleRate_t sampleRate,
+                        const audio_format::AudioFormat format,
+                        const BufferLength_t bufferLength,
+                        const PeriodSize_t periodSize,
+                        std::optional<DeviceSelection> input,
+                        std::optional<DeviceSelection> output,
+                        std::optional<DeviceSelection> loopback)
+ :  m_sampleRate { sampleRate },
+    m_format { format },
+    m_bufferLength { bufferLength },
+    m_periodSize { periodSize },
+    m_input { std::move(input) },
+    m_output { std::move(output) },
+    m_loopback { std::move(loopback) }
 {}
+
+auto AudioStreamParams::type() const noexcept -> AudioStreamType {
+    if (m_loopback.has_value())
+        return AudioStreamType::Loopback;
+
+    if (m_input.has_value())
+        return m_output.has_value() ? AudioStreamType::Duplex : AudioStreamType::Input;
+
+    return AudioStreamType::Output;
+}
+
+auto AudioStreamParams::inputChannelCount() const noexcept -> audio_device::ChannelCount_t {
+    if (m_input.has_value())
+        return m_input->m_channelCount;
+
+    return 0;
+}
+
+auto AudioStreamParams::outputChannelCount() const noexcept -> audio_device::ChannelCount_t {
+    if (m_output.has_value())
+        return m_output->m_channelCount;
+
+    if (m_loopback.has_value())
+        return m_loopback->m_channelCount;
+
+    return 0;
+}
 
 auto makeAudioStreamParams(const audio_device::SampleRate_t sampleRate,
                     const audio_format::AudioFormat format,
@@ -105,8 +80,8 @@ auto makeAudioStreamParams(const audio_device::SampleRate_t sampleRate,
         if (loopback->m_channelCount == 0)
             return std::unexpected { std::string { "Invalid number of loopback channels" } };
 
-        return std::make_unique<LoopbackAudioStreamParams>(sampleRate, format, bufferLength, periodSize,
-                                                    loopback->m_deviceId, loopback->m_channelCount);
+        return std::make_unique<AudioStreamParams>(sampleRate, format, bufferLength, periodSize,
+                                                   std::nullopt, std::nullopt, loopback);
     }
 
     if (input.has_value() and input->m_channelCount == 0)
@@ -115,20 +90,12 @@ auto makeAudioStreamParams(const audio_device::SampleRate_t sampleRate,
     if (output.has_value() and output->m_channelCount == 0)
         return std::unexpected { std::string { "Invalid number of output channels" } };
 
-    if (input.has_value() and output.has_value())
-        return std::make_unique<DuplexAudioStreamParams>(sampleRate, format, bufferLength, periodSize,
-                                                    input->m_deviceId, input->m_channelCount,
-                                                    output->m_deviceId, output->m_channelCount);
+    if (not input.has_value() and not output.has_value())
+        return std::unexpected { std::string { "No devices provided" } };
 
-    if (input.has_value())
-        return std::make_unique<InputAudioStreamParams>(sampleRate, format, bufferLength, periodSize,
-                                                input->m_deviceId, input->m_channelCount);
-
-    if (output.has_value())
-        return std::make_unique<OutputAudioStreamParams>(sampleRate, format, bufferLength, periodSize,
-                                                output->m_deviceId, output->m_channelCount);
-
-    return std::unexpected { std::string { "No devices provided" } };
+    // An input, an output, or both for a duplex stream
+    return std::make_unique<AudioStreamParams>(sampleRate, format, bufferLength, periodSize,
+                                               input, output, std::nullopt);
 }
 
 auto toString(const AudioStreamParams& audioStreamParams) -> std::string {
@@ -138,42 +105,16 @@ auto toString(const AudioStreamParams& audioStreamParams) -> std::string {
     params.append(std::format("\nBuffer length: {}\n", audioStreamParams.m_bufferLength));
     params.append(std::format("\nPeriod size: {}\n", audioStreamParams.m_periodSize));
 
-    try {
-        const auto& inputParams { dynamic_cast<const InputAudioStreamParams&>(audioStreamParams) };
-        params.append(std::format("Number of input channels: {}\n", inputParams.m_numberOfInputChannels));
-    } catch ([[maybe_unused]] const std::bad_cast&) {}
+    if (audioStreamParams.m_input.has_value())
+        params.append(std::format("Number of input channels: {}\n", audioStreamParams.m_input->m_channelCount));
 
-    try {
-        const auto& outputParams { dynamic_cast<const OutputAudioStreamParams&>(audioStreamParams) };
-        params.append(std::format("Number of output channels: {}\n", outputParams.m_numberOfOutputChannels));
-    } catch ([[maybe_unused]] const std::bad_cast&) {}
+    if (audioStreamParams.m_output.has_value())
+        params.append(std::format("Number of output channels: {}\n", audioStreamParams.m_output->m_channelCount));
 
-    try {
-        const auto& loopbackParams { dynamic_cast<const LoopbackAudioStreamParams&>(audioStreamParams) };
-        params.append(std::format("Number of loopback channels: {}\n", loopbackParams.m_numberOfLoopbackChannels));
-    } catch ([[maybe_unused]] const std::bad_cast&) {}
+    if (audioStreamParams.m_loopback.has_value())
+        params.append(std::format("Number of loopback channels: {}\n", audioStreamParams.m_loopback->m_channelCount));
 
     return params;
-}
-
-auto inputChannelCount(const AudioStreamParams& audioStreamParams) -> audio_device::ChannelCount_t {
-    if (const auto* inputParams { dynamic_cast<const InputAudioStreamParams*>(&audioStreamParams) }; inputParams != nullptr) {
-        return inputParams->m_numberOfInputChannels;
-    }
-
-    return 0;
-}
-
-auto outputChannelCount(const AudioStreamParams& audioStreamParams) -> audio_device::ChannelCount_t {
-    if (const auto* outputParams { dynamic_cast<const OutputAudioStreamParams*>(&audioStreamParams) }; outputParams != nullptr) {
-        return outputParams->m_numberOfOutputChannels;
-    }
-
-    if (const auto* loopbackParams { dynamic_cast<const LoopbackAudioStreamParams*>(&audioStreamParams) }; loopbackParams != nullptr) {
-        return loopbackParams->m_numberOfLoopbackChannels;
-    }
-
-    return 0;
 }
 
 }
