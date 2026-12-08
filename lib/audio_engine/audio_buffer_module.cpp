@@ -52,12 +52,17 @@ public:
         return static_cast<audio_stream_params::BufferLength_t>(m_channels[0].size());
     }
 
-    [[nodiscard]] auto view(const audio_device::ChannelCount_t leftChannel, const std::optional<audio_device::ChannelCount_t>& rightChannel = std::nullopt) const -> AudioBufferView<T> {
+    // Views buffer channels firstChannel + leftChannel and, when rightChannel is given, firstChannel + rightChannel; without
+    // it the view is mono, with an empty right span. firstChannel is where a group of channels starts in the buffer, such as
+    // the outputs after the inputs, so that a routing numbered within its group can be passed as it is. A channel past the
+    // end of the buffer gives an empty span. A channel past the end of its group isn't caught here: it lands in the next group
+    [[nodiscard]] auto view(const audio_device::ChannelCount_t leftChannel, const std::optional<audio_device::ChannelCount_t>& rightChannel = std::nullopt,
+                            const audio_device::ChannelCount_t firstChannel = 0) const -> AudioBufferView<T> {
         AudioChannel<T> leftMono { AudioChannel<T> {} };
         AudioChannel<T> right { AudioChannel<T> {} };
 
-        if (isChannelAllowed(leftChannel)) leftMono = m_channels[leftChannel];
-        if (rightChannel.has_value() and isChannelAllowed(rightChannel.value())) right = m_channels[rightChannel.value()];
+        if (isChannelAllowed(firstChannel + leftChannel)) leftMono = m_channels[firstChannel + leftChannel];
+        if (rightChannel.has_value() and isChannelAllowed(firstChannel + rightChannel.value())) right = m_channels[firstChannel + rightChannel.value()];
 
         return AudioBufferView<T> { leftMono, right };
     }

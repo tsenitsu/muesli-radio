@@ -269,6 +269,28 @@ TEST(AudioBuffer, view) {
     ASSERT_EQ(view.m_right.data(), nullptr);
 }
 
+TEST(AudioBuffer, viewFromFirstChannel) {
+    // 4 channels of 2 frames: 1,2 then 3,4 then 5,6 then 7,8
+    constexpr std::array audioSamples { 1, 2, 3, 4, 5, 6, 7, 8 };
+    const auto audioBuffer { audio_buffer::makeAudioBuffer<int>(4, 2) };
+    audioBuffer->copyFromRawBuffer(audioSamples.data(), 4, 2, false);
+
+    // Channels 0 and 1 counted from channel 2: channels 2 and 3
+    const auto stereoView { audioBuffer->view(0, 1, 2) };
+    EXPECT_TRUE(std::ranges::equal(stereoView.m_leftMono, std::array { 5, 6 }));
+    EXPECT_TRUE(std::ranges::equal(stereoView.m_right, std::array { 7, 8 }));
+
+    // Channel 1 counted from channel 2: channel 3
+    const auto monoView { audioBuffer->view(1, std::nullopt, 2) };
+    EXPECT_TRUE(std::ranges::equal(monoView.m_leftMono, std::array { 7, 8 }));
+    EXPECT_TRUE(monoView.m_right.empty());
+
+    // Channel 1 counted from channel 3 is channel 4, which the buffer doesn't have
+    const auto outsideView { audioBuffer->view(0, 1, 3) };
+    EXPECT_TRUE(std::ranges::equal(outsideView.m_leftMono, std::array { 7, 8 }));
+    EXPECT_TRUE(outsideView.m_right.empty());
+}
+
 TEST(AudioBuffer, resize) {
     constexpr std::array audioSamples { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
     std::array output { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
