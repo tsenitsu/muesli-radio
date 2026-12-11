@@ -306,7 +306,7 @@ auto RtAudioLibraryWrapper::isStreamRunning() const -> bool {
 }
 
 auto RtAudioLibraryWrapper::logMessage(const logger::LogLevel level, const std::string& message) const -> void {
-    m_logCallback(logger::makeLogEntry(level, "RtAudio", message));
+    m_logCallback(level, "RtAudio", message);
 }
 
 auto RtAudioLibraryWrapper::onRtAudioError(const RtAudioErrorType type, const std::string& errorText) const -> void {

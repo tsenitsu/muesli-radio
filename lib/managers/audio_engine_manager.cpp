@@ -11,7 +11,7 @@ namespace managers {
 AudioEngineManager::AudioEngineManager(ats::AsyncTaskScheduler& scheduler, const unsigned int threadId, LoggerManager& loggerManager)
   : TaskManager { scheduler, threadId },
     m_loggerManager { loggerManager },
-    m_logCallback { [this] (std::optional<logger::LogEntry> entry) { m_loggerManager.enqueueLogEntry(std::move(entry)); } },
+    m_logCallback { [this] (const logger::LogLevel level, std::string_view entity, std::string_view message) { m_loggerManager.log(level, entity, message); } },
     m_audioEngine { nullptr } {
     const auto engineMade { enqueue([this] () -> std::expected<void, std::string> {
         auto audioEngineResult { ae::makeAudioEngine(m_logCallback) };

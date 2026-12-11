@@ -8,4 +8,10 @@ target_sources(utils
         TYPE CXX_MODULES
         FILES utils_module.cpp
         time_utils_module.cpp
-        file_utils_module.cpp)
+        file_utils_module.cpp
+        directories_module.cpp)
+
+# The user's folders come from the shell
+if (WIN32)
+    target_link_libraries(utils PRIVATE shell32 ole32 uuid)
+endif()

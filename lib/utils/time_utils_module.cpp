@@ -4,24 +4,19 @@ import std;
 
 namespace utils {
 
+// The UTC date and time of timeStamp, joined by separator: 2026-12-09 09:49:48.337. The fields go from the year down, so
+// the strings sort like the times they tell, and the times of a day or a month share a prefix
 export [[nodiscard]] auto systemClockToString(std::chrono::system_clock::time_point timeStamp,
     std::string_view separator = " ",
     bool millisecondPrecision = true) -> std::string {
 
-    std::string str {};
     if (millisecondPrecision) {
         const auto ms { std::chrono::floor<std::chrono::milliseconds>(timeStamp) };
-        str = std::format(std::locale::classic(), "{:L%d|%b|%Y|%H:%M:%S}", ms);
-    } else {
-        const auto seconds { std::chrono::floor<std::chrono::seconds>(timeStamp) };
-        str = std::format(std::locale::classic(), "{:L%d|%b|%Y|%H:%M:%S}", seconds);
+        return std::format("{:%Y-%m-%d}{}{:%H:%M:%S}", ms, separator, ms);
     }
 
-    // Advance by separator size since the replaced content is longer
-    for (std::size_t pos {}; (pos = str.find('|', pos)) != std::string::npos; pos += separator.size()) // skip past the just-inserted separator
-             str.replace(pos, 1u, separator); // replace 1 char with separator
-
-    return str;
+    const auto seconds { std::chrono::floor<std::chrono::seconds>(timeStamp) };
+    return std::format("{:%Y-%m-%d}{}{:%H:%M:%S}", seconds, separator, seconds);
 }
 
 } // namespace utils

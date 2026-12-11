@@ -17,4 +17,4 @@ target_sources(managers
         logger_manager_module.cpp
 )
 
-target_link_libraries(managers PRIVATE audio-engine async-task-scheduler components logger)
+target_link_libraries(managers PRIVATE audio-engine async-task-scheduler components logger utils)

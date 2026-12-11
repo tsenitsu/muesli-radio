@@ -15,12 +15,14 @@ public:
     LoggerManager(ats::AsyncTaskScheduler& scheduler, unsigned int threadId);
     ~LoggerManager() override;
 
-    auto enqueueLogEntry(std::optional<logger::LogEntry> entry) -> void;
-    auto flushLogs() -> void;
-
-    [[nodiscard]] auto isLoggingEnabled() const -> bool;
+    auto log(logger::LogLevel level, std::string_view entity, std::string_view message) -> void;
 
 private:
+    static auto writeLog(std::chrono::milliseconds triggerInterval, LoggerManager& loggerManager) -> ats::ResumableTask<void>;
+
+    auto flushLogs() -> void;
+    [[nodiscard]] auto isLoggingEnabled() const -> bool;
+
     std::unique_ptr<logger::Logger> m_logger;
     std::mutex m_logEntriesMutex;
     std::vector<logger::LogEntry> m_logEntries;

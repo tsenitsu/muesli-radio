@@ -63,7 +63,7 @@ MiniaudioLibraryWrapper::~MiniaudioLibraryWrapper() {
     ma_device_uninit(&m_loopbackSilenceDevice);
 
     if (ma_context_uninit(&m_context) != MA_SUCCESS)
-        m_logCallback(logger::makeLogEntry(logger::LogLevel::Error, "Miniaudio", "Failed to uninitialize miniaudio context"));
+        m_logCallback(logger::LogLevel::Error, "Miniaudio", "Failed to uninitialize miniaudio context");
 
     ma_log_uninit(&m_log);
 }
@@ -154,7 +154,7 @@ auto MiniaudioLibraryWrapper::openStream(const audio_stream_params::AudioStreamP
         const auto idResult { deviceId.id<ma_device_id>() };
 
         if (not idResult.has_value()) {
-            m_logCallback(logger::makeLogEntry(logger::LogLevel::Error, "Miniaudio", std::format("{} device: {}", role, idResult.error())));
+            m_logCallback(logger::LogLevel::Error, "Miniaudio", std::format("{} device: {}", role, idResult.error()));
             return false;
         }
 
@@ -299,7 +299,7 @@ auto MiniaudioLibraryWrapper::miniaudioLogCallback(void* userData, const ma_uint
         default: break;
     }
 
-    static_cast<MiniaudioLibraryWrapper*>(userData)->m_logCallback(logger::makeLogEntry(convertedLogLevel, "Miniaudio", logMessage));
+    static_cast<MiniaudioLibraryWrapper*>(userData)->m_logCallback(convertedLogLevel, "Miniaudio", logMessage);
 }
 
 auto MiniaudioLibraryWrapper::miniaudioAudioCallback(ma_device* device, void* outputBuffer, const void* inputBuffer, ma_uint32 frameCount) -> void {

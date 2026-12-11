@@ -23,8 +23,8 @@ constexpr auto NUMBER_OF_THREADS { 3u };
 auto main() -> int {
     std::expected<managers::AudioEngineManager*, std::string> result { nullptr };
 
-    std::unique_ptr<managers::LoggerManager> loggerManager { nullptr };
     std::unique_ptr<AsyncTaskScheduler> asyncTaskScheduler { nullptr };
+    std::unique_ptr<managers::LoggerManager> loggerManager { nullptr };
     std::unique_ptr<managers::AudioEngineManager> audioEngineManager { nullptr };
     // Destroyed before the engine manager it records from
     std::unique_ptr<managers::AudioRecorderManager> audioRecorderManager { nullptr };

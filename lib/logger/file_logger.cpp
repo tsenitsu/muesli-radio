@@ -4,141 +4,185 @@ import utils;
 
 namespace logger {
 
-FileLogger::FileLogger(std::filesystem::path filePath, const std::uintmax_t maxFileSize, std::chrono::milliseconds retentionPeriod)
+FileLogger::FileLogger(std::filesystem::path filePath, const std::uintmax_t maxFileSize, const std::chrono::milliseconds retentionPeriod, const std::size_t maxRotatedFiles)
  :  m_filePath { std::move(filePath) },
     m_maxFileSize { maxFileSize },
     m_file {},
-    m_retentionPeriod { retentionPeriod } {
+    m_retentionPeriod { retentionPeriod },
+    m_maxRotatedFiles { maxRotatedFiles },
+    m_lastFailure {} {
+
+    if (not m_filePath.has_filename()) {
+        throw std::invalid_argument("Log file path must name a file");
+    }
 
     if (m_maxFileSize == 0) {
         throw std::invalid_argument("Log file size must be greater than 0");
     }
 
-    if (m_retentionPeriod == std::chrono::milliseconds::zero()) {
+    if (m_retentionPeriod <= std::chrono::milliseconds::zero()) {
         throw std::invalid_argument("Log file retention period must be greater than 0");
     }
 
-    if (m_filePath.has_parent_path()) {
-        std::error_code ec {};
-        std::filesystem::create_directories(m_filePath.parent_path(), ec);
-        if (ec) {
-            throw std::runtime_error(std::format("Failed to create directory for file {}", utils::pathToUtf8(m_filePath)));
-        }
+    if (m_maxRotatedFiles == 0) {
+        throw std::invalid_argument("Number of rotated log files must be greater than 0");
     }
 
-    if (not openFile()) {
-        throw std::runtime_error(std::format("Failed to open file {}", utils::pathToUtf8(m_filePath)));
+    if (const auto opened { openFile() }; not opened.has_value()) {
+        throw std::runtime_error(opened.error());
     }
 
     deleteOldFiles();
 }
 
-auto FileLogger::log(std::span<const LogEntry> entries) -> void {
-    std::error_code ec {};
-    const auto size { std::filesystem::file_size(m_filePath, ec) };
+auto FileLogger::log(const std::span<const LogEntry> entries) -> void {
+    if (entries.empty())
+        return;
 
-    if (ec) {
-        throw std::runtime_error(std::format("Failed to get file size of {}: {}", utils::pathToUtf8(m_filePath), ec.message()));
+    try {
+        if (const auto prepared { prepareFile() }; not prepared.has_value()) {
+            reportFailure(prepared.error());
+            return;
+        }
+
+        for (const auto& entry : entries) {
+            m_file << toString(entry) << '\n';
+        }
+
+        m_file.flush();
+
+        if (not m_file) {
+            reportFailure(std::format("Failed to write to log file {}", utils::pathToUtf8(m_filePath)));
+            // Opened again on the next call
+            m_file.close();
+        }
+    } catch (const std::exception& e) {
+        reportFailure(std::format("Failed to log to {}: {}", utils::pathToUtf8(m_filePath), e.what()));
     }
+}
 
-    if (size > m_maxFileSize) {
-        closeFile();
-        rotateFile();
-        if (not openFile()) {
-            throw std::runtime_error(std::format("Failed to reopen file {} after rotation", utils::pathToUtf8(m_filePath)));
+auto FileLogger::openFile() -> std::expected<void, std::string> {
+    if (m_filePath.has_parent_path()) {
+        std::error_code ec {};
+        std::filesystem::create_directories(m_filePath.parent_path(), ec);
+
+        if (ec) {
+            return std::unexpected { std::format("Failed to create directory {}: {}", utils::pathToUtf8(m_filePath.parent_path()), ec.message()) };
         }
     }
 
-    for (const auto& entry : entries) {
-        m_file << toString(entry) << '\n';
-    }
-
-    m_file.flush();
-
-    if (not m_file.good()) {
-        throw std::runtime_error(std::format("Failed to write to log file {}", utils::pathToUtf8(m_filePath)));
-    }
-}
-
-auto FileLogger::openFile() -> bool {
+    m_file.close();
     m_file.clear();
     m_file.open(m_filePath, std::ios::app);
-    return m_file.is_open();
+
+    if (not m_file.is_open()) {
+        return std::unexpected { std::format("Failed to open file {}", utils::pathToUtf8(m_filePath)) };
+    }
+
+    return {};
 }
 
-auto FileLogger::closeFile() -> void {
+auto FileLogger::prepareFile() -> std::expected<void, std::string> {
+    std::error_code ec {};
+    const auto size { std::filesystem::file_size(m_filePath, ec) };
+
+    // Closed after a failure, or deleted while open: entries would go nowhere, so a new file starts
+    if (not m_file.is_open() or ec) {
+        return openFile();
+    }
+
+    if (size <= m_maxFileSize) {
+        return {};
+    }
+
     m_file.close();
+
+    // The entries go to the full file rather than nowhere: the rotation is tried again on the next call
+    if (const auto rotated { rotateFile() }; not rotated.has_value()) {
+        reportFailure(rotated.error());
+    } else {
+        deleteOldFiles();
+    }
+
+    return openFile();
 }
 
-auto FileLogger::rotateFile() const -> void {
-    std::filesystem::path newFileName { m_filePath.stem() };
-    newFileName += std::format("_{}", utils::sanitizeFileName(utils::systemClockToString(std::chrono::system_clock::now(), "_", false)));
-    newFileName += m_filePath.extension();
-    const auto rotatedPath { m_filePath.parent_path() / newFileName };
+auto FileLogger::rotateFile() const -> std::expected<void, std::string> {
+    // muesli-radio.log becomes muesli-radio_2026-12-08T18-39-04Z.log: the UTC time as ISO 8601 writes it, with dashes for
+    // the colons file names can't hold, so the names sort like the times. deleteOldFiles() only looks at names made here
+    auto rotatedName { m_filePath.stem() };
+    rotatedName += utils::pathFromUtf8(std::format("_{:%Y-%m-%dT%H-%M-%SZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())));
+    rotatedName += m_filePath.extension();
+    const auto rotatedPath { m_filePath.parent_path() / rotatedName };
 
     std::error_code ec {};
     std::filesystem::rename(m_filePath, rotatedPath, ec);
 
     if (ec) {
-        throw std::runtime_error(std::format("Failed to rotate file {}: {}", utils::pathToUtf8(m_filePath), ec.message()));
+        return std::unexpected { std::format("Failed to rotate file {}: {}", utils::pathToUtf8(m_filePath), ec.message()) };
     }
 
-    // Update last-write time so retention won't delete it immediately
-    std::filesystem::last_write_time(
-        rotatedPath,
-        std::filesystem::file_time_type::clock::now(),
-        ec);
-
-    if (ec) {
-        throw std::runtime_error(std::format("Failed to update write time for file file {}: {}", utils::pathToUtf8(m_filePath), ec.message()));
-    }
-
-    deleteOldFiles();
+    return {};
 }
 
 auto FileLogger::deleteOldFiles() const -> void {
-    const auto logDirectory { m_filePath.has_parent_path()? m_filePath.parent_path() : std::filesystem::current_path() };
-    const auto now { std::filesystem::file_time_type::clock::now() };
+    // The names rotateFile() gives: the stem and an underscore, then the time, with the same extension. Compared as native
+    // strings: on Windows, a file name that doesn't fit the narrow encoding would throw
+    auto prefix { m_filePath.stem().native() };
+    prefix += '_';
+    const auto extension { m_filePath.extension() };
+    const auto logDirectory { m_filePath.has_parent_path() ? m_filePath.parent_path() : std::filesystem::path { "." } };
 
-    const auto ext { m_filePath.extension().string() };
+    struct RotatedFile {
+        std::filesystem::file_time_type lastWriteTime;
+        std::filesystem::path path;
+    };
 
-    std::vector<std::filesystem::path> candidates {};
+    std::vector<RotatedFile> rotatedFiles {};
+    std::error_code ec {};
 
-    for (std::error_code ec {}; const auto& entry : std::filesystem::directory_iterator { logDirectory, ec }) {
-        if (ec)
-            break;
+    // Walked with error codes throughout: the increment of a range-for would throw
+    for (std::filesystem::directory_iterator entry { logDirectory, ec }, end {}; not ec and entry != end; entry.increment(ec)) {
+        const auto& path { entry->path() };
 
-        if (std::error_code entryEc {}; not entry.is_regular_file(entryEc) or entryEc)
+        if (path.extension() != extension or not path.stem().native().starts_with(prefix))
             continue;
 
-        const auto& path { entry.path() };
+        std::error_code entryEc {};
 
-        if (const auto filename { path.filename().string() }; not filename.ends_with(ext))
+        if (not entry->is_regular_file(entryEc) or entryEc)
             continue;
 
-        // Skip the current log file
-        if (std::error_code equivEc {}; std::filesystem::equivalent(path, m_filePath, equivEc))
-            continue;
-
-        candidates.push_back(path);
+        if (const auto lastWriteTime { entry->last_write_time(entryEc) }; not entryEc)
+            rotatedFiles.push_back({ lastWriteTime, path });
     }
 
-    for (const auto& path : candidates) {
-        std::error_code timeEc {};
-        const auto lastWriteTime { std::filesystem::last_write_time(path, timeEc) };
-        if (timeEc) continue;
+    // The newest first: past the newest m_maxRotatedFiles, a file goes whatever its age. Removed after the walk, which
+    // removing could disturb. A file that stays is tried again on the next rotation
+    std::ranges::sort(rotatedFiles, std::ranges::greater {}, &RotatedFile::lastWriteTime);
+    const auto now { std::filesystem::file_time_type::clock::now() };
 
-        if (now - lastWriteTime > m_retentionPeriod) {
+    for (std::size_t position {}; position < rotatedFiles.size(); ++position) {
+        const auto& [lastWriteTime, path] { rotatedFiles[position] };
+
+        if (position >= m_maxRotatedFiles or now - lastWriteTime > m_retentionPeriod) {
             std::error_code removeEc {};
             std::filesystem::remove(path, removeEc);
-            // Ignore removal errors, retried on the next run
         }
     }
 }
 
-auto makeFileLogger(std::filesystem::path filePath, std::uintmax_t maxFileSize, std::chrono::milliseconds retentionPeriod) -> std::expected<std::unique_ptr<Logger>, std::string> {
+auto FileLogger::reportFailure(const std::string& failure) -> void {
+    if (failure == m_lastFailure)
+        return;
+
+    m_lastFailure = failure;
+    std::println(std::cerr, "{}", failure);
+}
+
+auto makeFileLogger(std::filesystem::path filePath, std::uintmax_t maxFileSize, std::chrono::milliseconds retentionPeriod, std::size_t maxRotatedFiles) -> std::expected<std::unique_ptr<Logger>, std::string> {
     try {
-        return std::make_unique<FileLogger>(std::move(filePath), maxFileSize, retentionPeriod);
+        return std::make_unique<FileLogger>(std::move(filePath), maxFileSize, retentionPeriod, maxRotatedFiles);
     } catch (const std::exception& e) {
         return std::unexpected { std::string { e.what() } };
     }

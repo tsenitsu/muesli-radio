@@ -1,26 +1,24 @@
 module logger_manager;
 
-#ifndef NDEBUG
 import console_logger;
-#else
+#ifdef NDEBUG
 import file_logger;
+import utils;
 #endif
 
 namespace ats = async_task_scheduler;
 
 namespace managers {
 
-ats::ResumableTask<void> writeLog(std::chrono::milliseconds triggerInterval, LoggerManager& loggerManager) {
+auto LoggerManager::writeLog(const std::chrono::milliseconds triggerInterval, LoggerManager& loggerManager) -> ats::ResumableTask<void> {
     auto triggerTime { std::chrono::steady_clock::now() + triggerInterval };
 
     while (loggerManager.isLoggingEnabled()) {
-        while (loggerManager.isLoggingEnabled() &&
-            std::chrono::steady_clock::now() < triggerTime)
-            co_await std::suspend_always {};
+        if (std::chrono::steady_clock::now() >= triggerTime) {
+            loggerManager.flushLogs();
+            triggerTime += triggerInterval;
+        }
 
-        loggerManager.flushLogs();
-
-        triggerTime += triggerInterval;
         co_await std::suspend_always {};
     }
 }
@@ -34,17 +32,20 @@ LoggerManager::LoggerManager(ats::AsyncTaskScheduler &scheduler, const unsigned 
 #ifndef NDEBUG
     m_logger = logger::makeConsoleLogger();
 #else
+    constexpr std::string_view applicationName { "muesli-radio" };
     constexpr std::uintmax_t logFileSize { 5'000'000 /* in bytes */ };
     constexpr std::chrono::milliseconds retentionPeriod { std::chrono::days { 7 } };
+    constexpr std::size_t maxRotatedFiles { 10 /* 55 MB at most, with the current file */ };
 
-    std::filesystem::path logFilePath { std::filesystem::current_path() /
-        std::filesystem::path { "log" } /
-        std::filesystem::path { "muesli-radio.log" } };
+    // The user's log folder: the one beside the executable may not be writable, and isn't where logs are looked for
+    const auto logFilePath { utils::userLogDirectory(applicationName) / utils::pathFromUtf8(std::format("{}.log", applicationName)) };
 
-    if (auto loggerResult { logger::makeFileLogger(std::move(logFilePath), logFileSize, retentionPeriod) }; not loggerResult.has_value()) {
-        throw std::runtime_error { std::string { std::format("Error creating file logger: {}", loggerResult.error()) } };
-    } else {
+    if (auto loggerResult { logger::makeFileLogger(logFilePath, logFileSize, retentionPeriod, maxRotatedFiles) }; loggerResult.has_value()) {
         m_logger.swap(loggerResult.value());
+    } else {
+        // Logs that can't go to a file must not keep the application from running: they go to the console
+        m_logger = logger::makeConsoleLogger();
+        log(logger::LogLevel::Error, "Logger", std::format("Error creating file logger, logging to the console: {}", loggerResult.error()));
     }
 #endif
 
@@ -58,12 +59,23 @@ LoggerManager::~LoggerManager() {
     flushLogs();
 }
 
-auto LoggerManager::enqueueLogEntry(std::optional<logger::LogEntry> entry) -> void {
-    if (not entry.has_value())
+auto LoggerManager::log(const logger::LogLevel level, const std::string_view entity, const std::string_view message) -> void {
+    constexpr auto minLogLevel {
+#ifndef NDEBUG
+        logger::LogLevel::Debug
+#else
+        logger::LogLevel::Info
+#endif
+    };
+
+    if (static_cast<std::underlying_type_t<logger::LogLevel>>(level) < static_cast<std::underlying_type_t<logger::LogLevel>>(minLogLevel))
         return;
 
+    // Made before taking the lock, which only guards the vector
+    logger::LogEntry entry { level, entity, message };
+
     std::lock_guard lock { m_logEntriesMutex };
-    m_logEntries.emplace_back(std::move(*entry));
+    m_logEntries.push_back(std::move(entry));
 }
 
 auto LoggerManager::flushLogs() -> void {
@@ -76,8 +88,15 @@ auto LoggerManager::flushLogs() -> void {
     if (logEntriesToFlush.empty())
         return;
 
-    std::ranges::sort(logEntriesToFlush, [] (const auto& first, const auto& second) { return first.m_timestamp < second.m_timestamp; });
-    m_logger->log(logEntriesToFlush);
+    // Each thread logs in order, but threads interleave: the stable sort keeps the order of entries logged at the same time
+    std::ranges::stable_sort(logEntriesToFlush, {}, &logger::LogEntry::m_timestamp);
+
+    // A logger that throws must neither end the write task nor escape the destructor
+    try {
+        m_logger->log(logEntriesToFlush);
+    } catch (const std::exception& e) {
+        std::println(std::cerr, "Failed to log: {}", e.what());
+    }
 }
 
 auto LoggerManager::isLoggingEnabled() const -> bool {
