@@ -17,7 +17,8 @@ namespace utils {
 
 // Where applicationName keeps its log files for the current user: %LOCALAPPDATA%\<applicationName>\logs on Windows,
 // ~/Library/Logs/<applicationName> on macOS, $XDG_STATE_HOME/<applicationName>/logs elsewhere, with ~/.local/state when
-// XDG_STATE_HOME is not set. The temporary folder stands in for a home the system doesn't tell. The folder may not exist yet
+// XDG_STATE_HOME is not set or not an absolute path. The temporary folder stands in for a home the system doesn't tell. The
+// folder may not exist yet
 export [[nodiscard]] auto userLogDirectory(const std::string_view applicationName) -> std::filesystem::path {
     const auto application { pathFromUtf8(applicationName) };
 

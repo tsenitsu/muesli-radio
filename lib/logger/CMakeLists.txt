@@ -16,4 +16,4 @@ target_sources(logger
         console_logger_module.cpp
         file_logger_module.cpp)
 
-target_link_libraries(logger PRIVATE utils)
+target_link_libraries(logger PRIVATE utils event-flags)

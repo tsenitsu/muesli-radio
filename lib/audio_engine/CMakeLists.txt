@@ -73,7 +73,6 @@ target_sources(audio-engine
         audio_format_module.cpp
         audio_stream_params_module.cpp
         audio_buffer_module.cpp
-        event_flags_module.cpp
         audio_library_wrapper_module.cpp
         miniaudio_library_wrapper_module.cpp
         mixer_channel_module.cpp
@@ -85,7 +84,7 @@ target_sources(audio-engine
         audio_connections_module.cpp
 )
 
-target_link_libraries(audio-engine PRIVATE miniaudio logger utils)
+target_link_libraries(audio-engine PRIVATE miniaudio logger utils event-flags)
 
 if (WIN32)
     target_sources(audio-engine PRIVATE asio_library_wrapper.cpp)

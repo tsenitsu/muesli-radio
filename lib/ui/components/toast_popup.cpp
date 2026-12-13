@@ -54,7 +54,7 @@ auto ToastPopup::draw(visage::Canvas& canvas) -> void {
     const float barWidth { w * (1.0f - m_progress) };
     canvas.fill(0, 0, barWidth, 2.0f);
 
-    // 3. FIX: Draw the 'X' using the rock-solid font engine instead of segments
+    // 3. Draw the 'X' with the font, as the "×" glyph
     canvas.setColor(m_isHovered ? colors::ComponentTextPrimary : colors::ComponentTextSecondary);
     const visage::Font closeFont(h * 0.50f, fonts::jetbrainsMonoRegular);
 

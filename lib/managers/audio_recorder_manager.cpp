@@ -7,25 +7,39 @@ namespace managers {
 
 namespace {
 
+// Raises FramesDropped in recordingEvents when the ring dropped frames since reportedDroppedFrames last caught up with it
+auto reportDroppedFrames(const ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer, std::size_t& reportedDroppedFrames,
+                         RecordingEvents& recordingEvents) -> void {
+    if (const auto droppedFrames { ringAudioBuffer.droppedFrames() }; droppedFrames != reportedDroppedFrames) {
+        reportedDroppedFrames = droppedFrames;
+        recordingEvents.raise(RecordingEvent::FramesDropped);
+    }
+}
+
 // Writes what the ring receives every interval, as long as recordingInProgress is recordingId: the task that ends the
 // recording writes what is left, and the ring and the recorders go with it. firstOutputChannel is where the output channels
-// start among the ring's channels
+// start among the ring's channels. A write that fails raises WriteFailed in recordingEvents, and ends the task. After one
+// that succeeds, what the ring dropped meanwhile raises FramesDropped: see reportDroppedFrames()
 ats::ResumableTask<void> writeRecording(const std::chrono::milliseconds interval,
                                         ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer,
                                         const ae::audio_recorder::AudioRecorder* inputRecorder,
                                         const ae::audio_recorder::AudioRecorder* outputRecorder,
                                         const ae::audio_device::ChannelCount_t firstOutputChannel,
                                         const std::uint64_t& recordingInProgress,
-                                        const std::uint64_t recordingId) {
+                                        const std::uint64_t recordingId,
+                                        RecordingEvents& recordingEvents,
+                                        std::size_t& reportedDroppedFrames) {
     const auto audioBuffer { ae::audio_buffer::makeAudioBuffer<float>(0, 0) };
     auto triggerTime { std::chrono::steady_clock::now() + interval };
 
     while (recordingInProgress == recordingId) {
         if (std::chrono::steady_clock::now() >= triggerTime) {
             if (not ae::audio_recorder::writeAudio(ringAudioBuffer, inputRecorder, outputRecorder, firstOutputChannel, *audioBuffer)) {
+                recordingEvents.raise(RecordingEvent::WriteFailed);
                 co_return;
             }
 
+            reportDroppedFrames(ringAudioBuffer, reportedDroppedFrames, recordingEvents);
             triggerTime = std::chrono::steady_clock::now() + interval;
         }
 
@@ -42,7 +56,9 @@ AudioRecorderManager::AudioRecorderManager(ats::AsyncTaskScheduler& scheduler, c
     m_inputRecorder { nullptr },
     m_outputRecorder { nullptr },
     m_firstOutputChannel { 0 },
-    m_recordingId { 0 } {}
+    m_recordingId { 0 },
+    m_recordingEvents {},
+    m_reportedDroppedFrames { 0 } {}
 
 AudioRecorderManager::~AudioRecorderManager() {
     // Waits for the stop, and for the write task of the last recording, which ends on its next round
@@ -108,13 +124,19 @@ auto AudioRecorderManager::beginRecording(const ae::audio_format::AudioFormat fo
     m_inputRecorder = std::move(inputRecorder);
     m_outputRecorder = std::move(outputRecorder);
     m_firstOutputChannel = inputChannelCount;
+    // The new ring has dropped nothing yet
+    m_reportedDroppedFrames = 0;
     const auto recordingId { ++m_recordingId };
 
     // Resumed on the manager's thread from its next round on, between the other tasks
     std::unique_ptr<ats::AsyncTask> writeTask { ats::makeResumableTask<void>(writeRecording(WRITE_INTERVAL, *m_ringAudioBuffer,
-        m_inputRecorder.get(), m_outputRecorder.get(), m_firstOutputChannel, m_recordingId, recordingId)) };
+        m_inputRecorder.get(), m_outputRecorder.get(), m_firstOutputChannel, m_recordingId, recordingId, m_recordingEvents, m_reportedDroppedFrames)) };
 
     enqueueTasks(std::move(writeTask));
+
+    // What was raised before is about earlier recordings, e.g. the last write of the one endRecording() stopped above. None
+    // of this one's is lost: its write task runs from the manager's next round on
+    std::ignore = m_recordingEvents.read();
 
     return {};
 }
@@ -130,12 +152,22 @@ auto AudioRecorderManager::endRecording() -> void {
     ++m_recordingId;
 
     const auto audioBuffer { ae::audio_buffer::makeAudioBuffer<float>(0, 0) };
-    std::ignore = ae::audio_recorder::writeAudio(*m_ringAudioBuffer, m_inputRecorder.get(), m_outputRecorder.get(), m_firstOutputChannel, *audioBuffer);
+
+    if (not ae::audio_recorder::writeAudio(*m_ringAudioBuffer, m_inputRecorder.get(), m_outputRecorder.get(), m_firstOutputChannel, *audioBuffer)) {
+        m_recordingEvents.raise(RecordingEvent::WriteFailed);
+    }
+
+    // What the ring dropped since the write task last told it, now that the engine no longer writes to it
+    reportDroppedFrames(*m_ringAudioBuffer, m_reportedDroppedFrames, m_recordingEvents);
 
     // Closes the files
     m_inputRecorder.reset();
     m_outputRecorder.reset();
     m_ringAudioBuffer.reset();
+}
+
+auto AudioRecorderManager::readRecordingEvents() -> event_flags::Events {
+    return m_recordingEvents.read();
 }
 
 auto AudioRecorderManager::makeInputRecorder(const ae::audio_device::ChannelCount_t channelCount,

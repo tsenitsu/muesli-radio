@@ -7,7 +7,7 @@ namespace utils {
 export [[nodiscard]] auto sanitizeFileName(std::string_view name) -> std::string {
     // Illegal on Windows: \ / : * ? " < > |
     // Illegal on Unix: /
-    // Also strip control characters
+    // Control characters too: each of these becomes an underscore
     static constexpr std::string_view illegal { "\\/:*?\"<>|" };
 
     std::string result {};

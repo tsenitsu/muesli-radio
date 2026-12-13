@@ -25,6 +25,7 @@ auto LoggerManager::writeLog(const std::chrono::milliseconds triggerInterval, Lo
 
 LoggerManager::LoggerManager(ats::AsyncTaskScheduler &scheduler, const unsigned int threadId)
  :  TaskManager { scheduler, threadId },
+    m_loggingEvents {},
     m_logger { nullptr },
     m_logEntriesMutex {},
     m_logEntries {},
@@ -40,11 +41,12 @@ LoggerManager::LoggerManager(ats::AsyncTaskScheduler &scheduler, const unsigned 
     // The user's log folder: the one beside the executable may not be writable, and isn't where logs are looked for
     const auto logFilePath { utils::userLogDirectory(applicationName) / utils::pathFromUtf8(std::format("{}.log", applicationName)) };
 
-    if (auto loggerResult { logger::makeFileLogger(logFilePath, logFileSize, retentionPeriod, maxRotatedFiles) }; loggerResult.has_value()) {
+    if (auto loggerResult { logger::makeFileLogger(logFilePath, logFileSize, retentionPeriod, maxRotatedFiles, m_loggingEvents) }; loggerResult.has_value()) {
         m_logger.swap(loggerResult.value());
     } else {
         // Logs that can't go to a file must not keep the application from running: they go to the console
         m_logger = logger::makeConsoleLogger();
+        m_loggingEvents.raise(logger::LoggingEvent::ConsoleFallback);
         log(logger::LogLevel::Error, "Logger", std::format("Error creating file logger, logging to the console: {}", loggerResult.error()));
     }
 #endif
@@ -95,8 +97,13 @@ auto LoggerManager::flushLogs() -> void {
     try {
         m_logger->log(logEntriesToFlush);
     } catch (const std::exception& e) {
+        m_loggingEvents.raise(logger::LoggingEvent::WriteFailed);
         std::println(std::cerr, "Failed to log: {}", e.what());
     }
+}
+
+auto LoggerManager::readLoggingEvents() -> event_flags::Events {
+    return m_loggingEvents.read();
 }
 
 auto LoggerManager::isLoggingEnabled() const -> bool {

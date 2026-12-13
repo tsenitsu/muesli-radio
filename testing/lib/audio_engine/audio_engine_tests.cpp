@@ -25,22 +25,11 @@ public:
     using AudioLibraryWrapper::m_backendEvents;
 };
 
-// What makeAudioEngine() hands the engine: backend events, and a wrapper raising its events there
-struct AudioEngineParts final {
-    std::unique_ptr<AudioLibraryWrapperMock> m_audioLibraryWrapper;
-    std::unique_ptr<audio_library_wrapper::BackendEvents> m_backendEvents;
-};
-
-auto makeAudioEngineParts() -> AudioEngineParts {
-    auto backendEvents { std::make_unique<audio_library_wrapper::BackendEvents>() };
-    auto audioLibraryWrapper { std::make_unique<AudioLibraryWrapperMock>(nullptr, audio_driver::availableAudioDrivers[0], *backendEvents) };
-
-    return { .m_audioLibraryWrapper = std::move(audioLibraryWrapper), .m_backendEvents = std::move(backendEvents) };
-}
-
 class AudioEngineMock final: public AudioEngine {
 public:
-    AudioEngineMock() : AudioEngineMock { makeAudioEngineParts() } {}
+    // As makeAudioEngine() does, with a wrapper that raises its events in backendEvents too
+    explicit AudioEngineMock(audio_library_wrapper::BackendEvents& backendEvents)
+     :  AudioEngine { nullptr, std::make_unique<AudioLibraryWrapperMock>(nullptr, audio_driver::availableAudioDrivers[0], backendEvents), backendEvents } {}
 
     using AudioEngine::getAudioDevice;
     using AudioEngine::isSampleRateAllowed;
@@ -62,15 +51,13 @@ public:
     using AudioEngine::m_firstOutputChannel;
     using AudioEngine::m_inputAudioStats;
     using AudioEngine::m_outputAudioStats;
-
-private:
-    explicit AudioEngineMock(AudioEngineParts parts)
-     :  AudioEngine { nullptr, std::move(parts.m_audioLibraryWrapper), std::move(parts.m_backendEvents) } {}
 };
 
 class AudioEngineTest: public testing::Test {
 protected:
-    AudioEngineMock m_audioEngineMock;
+    // Declared before the engine, as AudioEngineManager declares them, so that they outlive it
+    audio_library_wrapper::BackendEvents m_backendEvents {};
+    AudioEngineMock m_audioEngineMock { m_backendEvents };
 };
 
 auto makeInputDevice() -> auto { return audio_device::makeAudioDevice(test_helpers::makeDeviceId(1), "input", false,
@@ -301,11 +288,11 @@ TEST_F(AudioEngineTest, openStreamDiscardsEarlierBackendEvents) {
     // A device the previous stream lost, and a reset request while the new stream opens
     wrapper.m_backendEvents.raise(audio_library_wrapper::BackendEvent::DeviceLost);
     EXPECT_TRUE(m_audioEngineMock.openStream());
-    EXPECT_EQ(m_audioEngineMock.readBackendEvents(), 0u);
+    EXPECT_EQ(m_backendEvents.read(), 0u);
 
     // Once the stream runs, its events are kept
     wrapper.m_backendEvents.raise(audio_library_wrapper::BackendEvent::Dropout);
-    EXPECT_EQ(m_audioEngineMock.readBackendEvents(), audio_library_wrapper::BackendEvents::bit(audio_library_wrapper::BackendEvent::Dropout));
+    EXPECT_EQ(m_backendEvents.read(), audio_library_wrapper::BackendEvents::bit(audio_library_wrapper::BackendEvent::Dropout));
 }
 
 TEST_F(AudioEngineTest, closeStream) {

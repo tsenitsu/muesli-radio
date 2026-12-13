@@ -48,8 +48,8 @@ private:
     // /external:anglebrackets, so warnings from visage headers become fatal errors
     // via /WX in unrelated targets such as main.cpp.
     //
-    // By hiding all visage types inside an opaque Impl struct defined only in the
-    // module implementation unit, the module interface exposes no visage types
+    // By hiding all visage types inside the opaque MainWindowImplementation class, defined
+    // only in the module implementation unit, the module interface exposes no visage types
     // whatsoever. Consumers therefore never trigger a re-parse of visage headers,
     // sidestepping the MSVC bug entirely.
     //

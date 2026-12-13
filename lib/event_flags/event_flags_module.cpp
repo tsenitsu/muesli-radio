@@ -2,15 +2,16 @@ export module event_flags;
 
 import std;
 
-namespace audio_engine::event_flags {
+namespace event_flags {
 
 // A set of events, one bit each, as EventFlags::read() returns them
 export using Events = std::uint64_t;
 
 // The events that happened since they were last read, for threads that must not lock: one bit per enumerator of Event,
 // whose last enumerator is Count. Raising an event is one atomic instruction, so the audio thread can do it.
-// A single thread reads them, and reading clears them: an event raised more than once between two reads is read once, and
-// the order of events is lost, so they tell what happened, not the state things are in
+// Reading clears them, so each event goes to the first read() after it: a single reader gets them all. An event raised
+// more than once between two reads is read once, and the order of events is lost, so they tell what happened, not the
+// state things are in
 export template <typename Event>
     requires std::is_enum_v<Event>
              and (std::to_underlying(Event::Count) <= std::numeric_limits<Events>::digits)

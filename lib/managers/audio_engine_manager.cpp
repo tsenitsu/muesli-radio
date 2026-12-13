@@ -12,9 +12,10 @@ AudioEngineManager::AudioEngineManager(ats::AsyncTaskScheduler& scheduler, const
   : TaskManager { scheduler, threadId },
     m_loggerManager { loggerManager },
     m_logCallback { [this] (const logger::LogLevel level, std::string_view entity, std::string_view message) { m_loggerManager.log(level, entity, message); } },
+    m_backendEvents {},
     m_audioEngine { nullptr } {
     const auto engineMade { enqueue([this] () -> std::expected<void, std::string> {
-        auto audioEngineResult { ae::makeAudioEngine(m_logCallback) };
+        auto audioEngineResult { ae::makeAudioEngine(m_logCallback, m_backendEvents) };
 
         if (not audioEngineResult.has_value())
             return std::unexpected { std::move(audioEngineResult).error() };
@@ -78,6 +79,10 @@ auto AudioEngineManager::startStream(std::optional<std::string> inputDeviceName,
     return enqueue([this, inputName = std::move(inputDeviceName), outputName = std::move(outputDeviceName), loopbackName = std::move(loopbackDeviceName), bufferLength, sampleRate] () mutable {
         return m_audioEngine->startStream(std::move(inputName), std::move(outputName), std::move(loopbackName), bufferLength, sampleRate);
     });
+}
+
+auto AudioEngineManager::readBackendEvents() -> event_flags::Events {
+    return m_backendEvents.read();
 }
 
 auto AudioEngineManager::audioStreamParams() -> ats::Result<std::expected<std::shared_ptr<const ae::audio_stream_params::AudioStreamParams>, std::string>> {

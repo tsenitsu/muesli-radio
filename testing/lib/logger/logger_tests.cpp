@@ -43,9 +43,12 @@ auto readLines(const std::filesystem::path& file) -> std::vector<std::string> {
     return lines;
 }
 
-auto makeLogger(const std::filesystem::path& file, const std::uintmax_t maxFileSize = 1'000'000, const std::size_t maxRotatedFiles = 10)
-    -> std::unique_ptr<Logger> {
-    return makeFileLogger(file, maxFileSize, std::chrono::hours { 24 }, maxRotatedFiles).value();
+// For the loggers of tests that don't look at their events
+LoggingEvents ignoredEvents {};
+
+auto makeLogger(const std::filesystem::path& file, const std::uintmax_t maxFileSize = 1'000'000, const std::size_t maxRotatedFiles = 10,
+    LoggingEvents& loggingEvents = ignoredEvents) -> std::unique_ptr<Logger> {
+    return makeFileLogger(file, maxFileSize, std::chrono::hours { 24 }, maxRotatedFiles, loggingEvents).value();
 }
 
 // A file last written age ago, as a logger could have left it
@@ -249,11 +252,35 @@ TEST(FileLogger, keepsOnlyItsNewestRotatedFiles) {
 TEST(FileLogger, rejectsWhatItCannotLogWith) {
     const TemporaryDirectory directory {};
 
-    EXPECT_FALSE(makeFileLogger(directory.path() / "test.log", 0, std::chrono::hours { 1 }, 10).has_value());
-    EXPECT_FALSE(makeFileLogger(directory.path() / "test.log", 10, std::chrono::milliseconds::zero(), 10).has_value());
-    EXPECT_FALSE(makeFileLogger(directory.path() / "test.log", 10, std::chrono::hours { 1 }, 0).has_value());
+    EXPECT_FALSE(makeFileLogger(directory.path() / "test.log", 0, std::chrono::hours { 1 }, 10, ignoredEvents).has_value());
+    EXPECT_FALSE(makeFileLogger(directory.path() / "test.log", 10, std::chrono::milliseconds::zero(), 10, ignoredEvents).has_value());
+    EXPECT_FALSE(makeFileLogger(directory.path() / "test.log", 10, std::chrono::hours { 1 }, 0, ignoredEvents).has_value());
     // A folder where the file should be
-    EXPECT_FALSE(makeFileLogger(directory.path(), 10, std::chrono::hours { 1 }, 10).has_value());
+    EXPECT_FALSE(makeFileLogger(directory.path(), 10, std::chrono::hours { 1 }, 10, ignoredEvents).has_value());
+}
+
+TEST(FileLogger, raisesRotationFailedAndKeepsWritingToTheFullFile) {
+    const TemporaryDirectory directory {};
+    const auto file { directory.path() / "test.log" };
+    LoggingEvents loggingEvents {};
+    const auto logger { makeLogger(file, 10, 10, loggingEvents) };
+
+    logMessage(*logger, LogLevel::Info, "first");
+    EXPECT_EQ(loggingEvents.read(), 0u);
+
+    // Folders take the names the rotation would give the file over the next seconds: it can't be renamed
+    const auto now { std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()) };
+
+    for (auto second { 0 }; second < 10; ++second)
+        std::filesystem::create_directory(directory.path() / utils::pathFromUtf8(std::format("test_{:%Y-%m-%dT%H-%M-%SZ}.log", now + std::chrono::seconds { second })));
+
+    // Past 10 bytes now: the rotation fails, and the entry goes to the full file
+    logMessage(*logger, LogLevel::Info, "second");
+    EXPECT_EQ(loggingEvents.read(), LoggingEvents::bit(LoggingEvent::RotationFailed));
+
+    const auto lines { readLines(file) };
+    ASSERT_EQ(lines.size(), 2u);
+    EXPECT_TRUE(lines[1].ends_with("second")) << lines[1];
 }
 
 // Windows doesn't let a file open for writing be deleted
@@ -275,17 +302,23 @@ TEST(FileLogger, startsANewFileWhenItsFileIsDeleted) {
 TEST(FileLogger, resumesOnceItsFileCanBeWrittenAgain) {
     const TemporaryDirectory directory {};
     const auto file { directory.path() / "test.log" };
-    const auto logger { makeLogger(file) };
+    LoggingEvents loggingEvents {};
+    const auto logger { makeLogger(file, 1'000'000, 10, loggingEvents) };
 
     logMessage(*logger, LogLevel::Info, "first");
+    EXPECT_EQ(loggingEvents.read(), 0u);
 
-    // A folder takes the file's name: the entries are lost, without an exception
+    // A folder takes the file's name: the entries are lost, without an exception. Each loss raises WriteFailed
     std::filesystem::remove(file);
     std::filesystem::create_directory(file);
     EXPECT_NO_THROW(logMessage(*logger, LogLevel::Info, "lost"));
+    EXPECT_EQ(loggingEvents.read(), LoggingEvents::bit(LoggingEvent::WriteFailed));
+    EXPECT_NO_THROW(logMessage(*logger, LogLevel::Info, "lost again"));
+    EXPECT_EQ(loggingEvents.read(), LoggingEvents::bit(LoggingEvent::WriteFailed));
 
     std::filesystem::remove(file);
     logMessage(*logger, LogLevel::Info, "third");
+    EXPECT_EQ(loggingEvents.read(), 0u);
 
     const auto lines { readLines(file) };
     ASSERT_EQ(lines.size(), 1u);

@@ -26,7 +26,7 @@ export struct ChannelRouting final {
 };
 
 export struct ChannelRoutingSerializer {
-    // We assume that routing has already been validated upon construction
+    // We assume that routing has already been validated by makeChannelRouting()
     [[nodiscard]] static auto serialize(const ChannelRouting& channelRouting) -> SerializedRouting_t;
     [[nodiscard]] static auto serializeInputOutput(const ChannelRouting& inputRouting, const ChannelRouting& outputRouting) -> SerializedInputOutputRouting_t;
 

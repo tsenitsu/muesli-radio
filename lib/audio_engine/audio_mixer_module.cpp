@@ -42,11 +42,11 @@ public:
     auto outputGain(const T gain, const audio_device::ChannelCount_t channel) -> void { if (not mixerChannelExists(channel, m_outputChannels)) { return; } m_outputChannels[channel]->gain(gain); }
     [[nodiscard]] auto outputGain(const audio_device::ChannelCount_t channel) const -> T { return mixerChannelExists(channel, m_outputChannels)? m_outputChannels[channel]->gain() : T {}; }
 
-    // We assume routing has been validated upon construction, output routing is always stereo
+    // We assume routing has been validated by makeChannelRouting(). The output routing is stereo or none, never mono
     auto inputRouting(const std::pair<ChannelRouting, ChannelRouting>& routing, const audio_device::ChannelCount_t channel) -> void { if (not mixerChannelExists(channel, m_inputChannels) or routing.second.isMono()) { return; } m_inputChannels[channel]->routing(routing); }
     [[nodiscard]] auto inputRouting(const audio_device::ChannelCount_t channel) const -> std::pair<ChannelRouting, ChannelRouting> { return mixerChannelExists(channel, m_inputChannels)? m_inputChannels[channel]->routing() : std::make_pair(ChannelRouting {}, ChannelRouting {}); }
 
-    // outputRouting is always stereo
+    // outputRouting is stereo or none, never mono
     auto outputRouting(const ChannelRouting& routing, const audio_device::ChannelCount_t channel) -> void { if (not mixerChannelExists(channel, m_outputChannels) or routing.isMono()) { return; } m_outputChannels[channel]->routing(std::make_pair(ChannelRouting {}, routing)); }
     [[nodiscard]] auto outputRouting(const audio_device::ChannelCount_t channel) const -> ChannelRouting { return mixerChannelExists(channel, m_outputChannels)? m_outputChannels[channel]->routing().second : ChannelRouting {}; }
 

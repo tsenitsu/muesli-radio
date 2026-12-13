@@ -2,6 +2,7 @@ export module audio_engine_manager;
 
 import std;
 
+import event_flags;
 import task_manager;
 import async_task_scheduler;
 import audio_engine;
@@ -13,7 +14,8 @@ namespace ats = async_task_scheduler;
 namespace managers {
 
 // Everything the engine does runs on the manager's thread, which also makes and releases the engine: ASIO drivers must stay
-// on the thread that loaded them. Only the hot path, the mixer's gains and routings and the levels, runs on the caller's thread
+// on the thread that loaded them. Only the hot path, the mixer's gains and routings and the levels, and reading the backend
+// events run on the caller's thread
 export class AudioEngineManager final: public ats::TaskManager {
 public:
     AudioEngineManager(ats::AsyncTaskScheduler& scheduler, unsigned int threadId, LoggerManager& loggerManager);
@@ -38,6 +40,11 @@ public:
                                    std::optional<std::string> loopbackDeviceName,
                                    ae::audio_stream_params::BufferLength_t bufferLength,
                                    ae::audio_device::SampleRate_t sampleRate) -> ats::Result<std::expected<void, std::string>>;
+
+    // The backend events raised since the last call, e.g. a device that went away: see BackendEvents::contains(). Those
+    // raised before a stream started are discarded once it starts. From any thread, without a task. For a single reader,
+    // since reading clears them
+    [[nodiscard]] auto readBackendEvents() -> event_flags::Events;
 
     // For managers that need the engine's audio: the parameters of the stream a ring connected with connectOutput() follows
     [[nodiscard]] auto audioStreamParams() -> ats::Result<std::expected<std::shared_ptr<const ae::audio_stream_params::AudioStreamParams>, std::string>>;
@@ -76,6 +83,8 @@ public:
 private:
     LoggerManager& m_loggerManager;
     ae::audio_library_wrapper::LogCallback m_logCallback;
+    // Declared before the engine, whose wrappers raise their events here: so that it outlives the engine
+    ae::audio_library_wrapper::BackendEvents m_backendEvents;
     std::unique_ptr<ae::AudioEngine> m_audioEngine;
 };
 

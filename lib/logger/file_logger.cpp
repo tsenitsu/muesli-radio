@@ -4,13 +4,15 @@ import utils;
 
 namespace logger {
 
-FileLogger::FileLogger(std::filesystem::path filePath, const std::uintmax_t maxFileSize, const std::chrono::milliseconds retentionPeriod, const std::size_t maxRotatedFiles)
+FileLogger::FileLogger(std::filesystem::path filePath, const std::uintmax_t maxFileSize, const std::chrono::milliseconds retentionPeriod, const std::size_t maxRotatedFiles,
+                       LoggingEvents& loggingEvents)
  :  m_filePath { std::move(filePath) },
     m_maxFileSize { maxFileSize },
     m_file {},
     m_retentionPeriod { retentionPeriod },
     m_maxRotatedFiles { maxRotatedFiles },
-    m_lastFailure {} {
+    m_lastFailure {},
+    m_loggingEvents { loggingEvents } {
 
     if (not m_filePath.has_filename()) {
         throw std::invalid_argument("Log file path must name a file");
@@ -41,7 +43,7 @@ auto FileLogger::log(const std::span<const LogEntry> entries) -> void {
 
     try {
         if (const auto prepared { prepareFile() }; not prepared.has_value()) {
-            reportFailure(prepared.error());
+            reportFailure(prepared.error(), LoggingEvent::WriteFailed);
             return;
         }
 
@@ -52,12 +54,12 @@ auto FileLogger::log(const std::span<const LogEntry> entries) -> void {
         m_file.flush();
 
         if (not m_file) {
-            reportFailure(std::format("Failed to write to log file {}", utils::pathToUtf8(m_filePath)));
+            reportFailure(std::format("Failed to write to log file {}", utils::pathToUtf8(m_filePath)), LoggingEvent::WriteFailed);
             // Opened again on the next call
             m_file.close();
         }
     } catch (const std::exception& e) {
-        reportFailure(std::format("Failed to log to {}: {}", utils::pathToUtf8(m_filePath), e.what()));
+        reportFailure(std::format("Failed to log to {}: {}", utils::pathToUtf8(m_filePath), e.what()), LoggingEvent::WriteFailed);
     }
 }
 
@@ -99,7 +101,7 @@ auto FileLogger::prepareFile() -> std::expected<void, std::string> {
 
     // The entries go to the full file rather than nowhere: the rotation is tried again on the next call
     if (const auto rotated { rotateFile() }; not rotated.has_value()) {
-        reportFailure(rotated.error());
+        reportFailure(rotated.error(), LoggingEvent::RotationFailed);
     } else {
         deleteOldFiles();
     }
@@ -172,7 +174,10 @@ auto FileLogger::deleteOldFiles() const -> void {
     }
 }
 
-auto FileLogger::reportFailure(const std::string& failure) -> void {
+auto FileLogger::reportFailure(const std::string& failure, const LoggingEvent event) -> void {
+    // Raised every time, unlike the message: a reader learns that the failure lasts
+    m_loggingEvents.raise(event);
+
     if (failure == m_lastFailure)
         return;
 
@@ -180,9 +185,10 @@ auto FileLogger::reportFailure(const std::string& failure) -> void {
     std::println(std::cerr, "{}", failure);
 }
 
-auto makeFileLogger(std::filesystem::path filePath, std::uintmax_t maxFileSize, std::chrono::milliseconds retentionPeriod, std::size_t maxRotatedFiles) -> std::expected<std::unique_ptr<Logger>, std::string> {
+auto makeFileLogger(std::filesystem::path filePath, std::uintmax_t maxFileSize, std::chrono::milliseconds retentionPeriod, std::size_t maxRotatedFiles,
+                    LoggingEvents& loggingEvents) -> std::expected<std::unique_ptr<Logger>, std::string> {
     try {
-        return std::make_unique<FileLogger>(std::move(filePath), maxFileSize, retentionPeriod, maxRotatedFiles);
+        return std::make_unique<FileLogger>(std::move(filePath), maxFileSize, retentionPeriod, maxRotatedFiles, loggingEvents);
     } catch (const std::exception& e) {
         return std::unexpected { std::string { e.what() } };
     }

@@ -21,7 +21,7 @@ auto makeDriverLibraryWrapper(const audio_library_wrapper::LogCallback& logCallb
 
 AudioEngine::AudioEngine(const audio_library_wrapper::LogCallback& logCallback,
                          std::unique_ptr<audio_library_wrapper::AudioLibraryWrapper> audioLibraryWrapper,
-                         std::unique_ptr<audio_library_wrapper::BackendEvents> backendEvents)
+                         audio_library_wrapper::BackendEvents& backendEvents)
  :  m_audioMixer { nullptr },
     m_audioDevices { std::vector<std::unique_ptr<const audio_device::AudioDevice>> {} },
     m_audioStreamParams { nullptr },
@@ -35,11 +35,11 @@ AudioEngine::AudioEngine(const audio_library_wrapper::LogCallback& logCallback,
         process(inputBuffer, outputBuffer);
     } },
     m_outputConnections { MAX_OUTPUT_CONNECTIONS },
-    m_backendEvents { std::move(backendEvents) },
+    m_backendEvents { backendEvents },
     m_audioLibraryWrapper { std::move(audioLibraryWrapper) } {}
 
 auto AudioEngine::audioDriver(const audio_driver::AudioDriver newAudioDriver) -> std::expected<void, std::string> {
-    auto audioLibraryWrapper { makeDriverLibraryWrapper(m_logCallback, newAudioDriver, *m_backendEvents) };
+    auto audioLibraryWrapper { makeDriverLibraryWrapper(m_logCallback, newAudioDriver, m_backendEvents) };
 
     if (not audioLibraryWrapper.has_value()) {
         return std::unexpected { audioLibraryWrapper.error() };
@@ -182,7 +182,7 @@ auto AudioEngine::openStream() const -> bool {
 
     // What was raised before the stream started is about earlier streams, or comes from drivers that ask for a reset while
     // their stream opens: a reader that reopens the stream on SettingsChanged would loop on those
-    std::ignore = m_backendEvents->read();
+    std::ignore = m_backendEvents.read();
     return true;
 }
 
@@ -404,18 +404,16 @@ auto AudioEngine::updateAudioStats(const audio_buffer::AudioBuffer<float>& buffe
     }
 }
 
-auto makeAudioEngine(const audio_library_wrapper::LogCallback& logCallback, const audio_driver::AudioDriver audioDriver)
-                -> std::expected<std::unique_ptr<AudioEngine>, std::string> {
+auto makeAudioEngine(const audio_library_wrapper::LogCallback& logCallback, audio_library_wrapper::BackendEvents& backendEvents,
+                     const audio_driver::AudioDriver audioDriver) -> std::expected<std::unique_ptr<AudioEngine>, std::string> {
     try {
-        // Made before the wrapper, which raises its events there, and owned by the engine
-        auto backendEvents { std::make_unique<audio_library_wrapper::BackendEvents>() };
-        auto audioLibraryWrapper { makeDriverLibraryWrapper(logCallback, audioDriver, *backendEvents) };
+        auto audioLibraryWrapper { makeDriverLibraryWrapper(logCallback, audioDriver, backendEvents) };
 
         if (not audioLibraryWrapper.has_value()) {
             return std::unexpected { std::format("Error setting audio driver: {}", audioLibraryWrapper.error()) };
         }
 
-        return std::make_unique<AudioEngine>(logCallback, std::move(audioLibraryWrapper).value(), std::move(backendEvents));
+        return std::make_unique<AudioEngine>(logCallback, std::move(audioLibraryWrapper).value(), backendEvents);
     } catch (const std::exception& e) {
         return std::unexpected { std::string { e.what() } };
     }

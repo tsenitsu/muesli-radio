@@ -115,10 +115,9 @@ TEST(RingAudioBuffer, wraparound) {
     const auto thirdBuffer { audio_buffer::makeAudioBuffer<int>(2, 4) };
     thirdBuffer->copyFromRawBuffer(thirdInput.data(), 2, 4, true);
     ASSERT_TRUE(rb.enqueue(*thirdBuffer));
-    // read ptr = 6, write ptr = 4: dequeue must read two chunks
+    // read ptr = 6, write ptr = 4: what dequeue reads runs across the end of the ring
 
-    // Dequeue: chunk1 (offset=0) = 2 frames from pos 6,7
-    //          chunk2 (offset=2) = 4 frames from pos 0-3
+    // Dequeue: the 2 frames at pos 6,7, then the 4 at pos 0-3, which miniaudio hands over as one contiguous block
     const auto outputBuffer { audio_buffer::makeAudioBuffer<int>(0, 0) };
     ASSERT_TRUE(rb.dequeue(*outputBuffer));
 
@@ -380,7 +379,7 @@ TEST(RingAudioBuffer, resetAfterWraparound) {
         audio_stream_params::BufferLength_t { 8 }
     };
 
-    // Advance write/read pointers past the wraparound boundary, like the existing wraparound test
+    // Advance write/read pointers to 6, near the end of the ring, like the wraparound test
     constexpr std::array firstInput { 1,2, 3,4, 5,6, 7,8, 9,10, 11,12 };
     const auto firstBuffer { audio_buffer::makeAudioBuffer<int>(2, 6) };
     firstBuffer->copyFromRawBuffer(firstInput.data(), 2, 6, true);

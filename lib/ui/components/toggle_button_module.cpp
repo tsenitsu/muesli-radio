@@ -13,7 +13,7 @@ public:
     auto toggleState(bool shouldBeOn, bool triggerCallback = true) -> void;
     auto enabled(bool shouldEnable) -> void;
 
-    // Updated: Now expects a callback that returns a bool indicating success
+    // The callback returns whether the toggle succeeded: when it returns false, the button keeps its state
     auto onToggle(std::function<bool(bool)> callback) -> void;
 
     auto draw(visage::Canvas& canvas) -> void override;

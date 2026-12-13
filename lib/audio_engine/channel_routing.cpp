@@ -66,7 +66,7 @@ auto makeRoutingList(const Routing_t numberOfChannels) -> std::vector<std::uniqu
     }
 
     if (numberOfChannels > 0) {
-        // Replace the last invalid value (e.g. if the number of channels is 4, 3/4, with "No audio"
+        // Replace the last invalid value (e.g. 3/4 if the number of channels is 4) with "No audio"
         *std::ranges::rbegin(routingList) = makeChannelRouting().value();
     } else {
         routingList.emplace_back(makeChannelRouting().value());
@@ -82,7 +82,7 @@ auto makeStereoRoutingList(const Routing_t numberOfChannels) -> std::vector<std:
     result.reserve(numberOfChannels / 2 + 1);
 
     // Stereo pairs live at [numberOfChannels, 2*numberOfChannels).
-    // Step by 2 to keep only non-adjacent pairs (0/1, 2/3, …).
+    // Step by 2 to keep only non-overlapping pairs (0/1, 2/3, …).
     // Guard: ch+1 < numberOfChannels skips the last slot when it was
     // already replaced by "No audio" (e.g. n=1 → "0/1" → "No audio").
     for (Routing_t ch { 0 }; ch + 1 < numberOfChannels; ch += 2) {

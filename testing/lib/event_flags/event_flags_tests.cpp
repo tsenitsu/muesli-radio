@@ -1,9 +1,7 @@
 #include <gtest/gtest.h>
 
 import std;
-import audio_engine;
-
-using namespace audio_engine;
+import event_flags;
 
 namespace {
 
@@ -51,8 +49,8 @@ TEST(EventFlagsTests, concurrentRaises) {
     std::atomic isStarted { false };
     event_flags::Events readEvents { 0 };
 
-    // std::thread rather than std::jthread: with import std, libc++ 21 leaves a symbol of the stop token that std::jthread
-    // uses undefined at link time
+    // std::thread rather than std::jthread: in a file that both includes standard headers, as gtest does, and imports std,
+    // Clang leaves a symbol of the stop token that std::jthread uses undefined at link time (llvm/llvm-project#172241)
     std::vector<std::thread> raisers {};
 
     for (auto raiser { 0 }; raiser < kRaisers; ++raiser) {

@@ -24,7 +24,7 @@ export class AudioEngine {
 public:
     AudioEngine(const audio_library_wrapper::LogCallback& logCallback,
                 std::unique_ptr<audio_library_wrapper::AudioLibraryWrapper> audioLibraryWrapper,
-                std::unique_ptr<audio_library_wrapper::BackendEvents> backendEvents);
+                audio_library_wrapper::BackendEvents& backendEvents);
 
     virtual ~AudioEngine() = default;
 
@@ -35,12 +35,6 @@ public:
     }
 
     [[nodiscard]] auto probeDevices() -> std::expected<void, std::string>;
-
-    // The backend events raised since the last call, e.g. a device that went away: see BackendEvents::contains(). Those
-    // raised before a stream started are discarded once it starts. For a single reader, since reading clears them
-    [[nodiscard]] auto readBackendEvents() -> event_flags::Events {
-        return m_backendEvents->read();
-    }
 
     [[nodiscard]] auto defaultInputAudioDeviceName() const -> std::expected<std::string, std::string>;
     [[nodiscard]] auto defaultOutputAudioDeviceName() const -> std::expected<std::string, std::string>;
@@ -137,8 +131,9 @@ private:
     audio_library_wrapper::AudioCallback m_audioCallback;
     audio_connections::AudioConnections m_outputConnections;
 
-    // Every wrapper the engine makes raises its backend events here. Declared before the wrapper, so that it outlives it
-    std::unique_ptr<audio_library_wrapper::BackendEvents> m_backendEvents;
+    // Every wrapper the engine makes raises its backend events here. Those raised before a stream started are discarded once
+    // it starts
+    audio_library_wrapper::BackendEvents& m_backendEvents;
 
 protected:
     // Declared last, so that it is destroyed first: its stream, and the audio thread with it, stops before anything the
@@ -146,7 +141,9 @@ protected:
     std::unique_ptr<audio_library_wrapper::AudioLibraryWrapper> m_audioLibraryWrapper;
 };
 
+// backendEvents must outlive the engine: every wrapper it makes raises its backend events there
 export [[nodiscard]] auto makeAudioEngine(const audio_library_wrapper::LogCallback& logCallback,
+                                          audio_library_wrapper::BackendEvents& backendEvents,
                                           audio_driver::AudioDriver audioDriver = audio_driver::availableAudioDrivers[0])
                     -> std::expected<std::unique_ptr<AudioEngine>, std::string>;
 

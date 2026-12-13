@@ -26,7 +26,7 @@ public:
     [[nodiscard]] auto gain() const -> T { return m_gain.load(std::memory_order_relaxed); }
 
     auto routing(const std::pair<ChannelRouting, ChannelRouting>& routing) -> void {
-        // We assume ChannelRouting has been validated upon construction
+        // We assume ChannelRouting has been validated by makeChannelRouting()
         m_routing.store(ChannelRoutingSerializer::serializeInputOutput(routing.first, routing.second), std::memory_order_relaxed);
     }
     [[nodiscard]] auto routing() const -> std::pair<ChannelRouting, ChannelRouting> {

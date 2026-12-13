@@ -2,6 +2,7 @@ export module audio_recorder_manager;
 
 import std;
 
+import event_flags;
 import task_manager;
 import async_task_scheduler;
 import audio_engine;
@@ -13,9 +14,24 @@ namespace ats = async_task_scheduler;
 
 namespace managers {
 
+// What goes wrong while a recording runs: no call returns it
+export enum class RecordingEvent {
+    // The recording's audio could not be written, e.g. because the disk is full. It writes nothing more until it stops, and
+    // then once more what its ring holds: raised again if that write fails too
+    WriteFailed,
+    // The recording's ring was full and dropped audio the engine sent: the recording misses it. The writes fell behind by more
+    // than the ring holds, e.g. because the disk is slow, or stopped after WriteFailed. Raised with the next write that
+    // succeeds, or as the recording stops
+    FramesDropped,
+    Count
+};
+
+export using RecordingEvents = event_flags::EventFlags<RecordingEvent>;
+
 // Records what the engine processes: connects a ring to the engine, and writes what it receives to files. All of it runs on
-// the manager's thread, so its state has no lock. Wait for the result of startRecording() and stopRecording() before
-// changing the stream: starting reads the mixer from the manager's thread, and makes a ring for the stream as it is then
+// the manager's thread, so its state has no lock: only the recording events are read from other threads, and they need
+// none. Wait for the result of startRecording() and stopRecording() before changing the stream: starting reads the mixer
+// from the manager's thread, and makes a ring for the stream as it is then
 export class AudioRecorderManager final: public ats::TaskManager {
 public:
     AudioRecorderManager(ats::AsyncTaskScheduler& scheduler, unsigned int threadId, AudioEngineManager& audioEngineManager);
@@ -24,6 +40,11 @@ public:
     // Stops the recording in progress, if any, then records into path
     [[nodiscard]] auto startRecording(ae::audio_format::AudioFormat format, const std::filesystem::path& path) -> ats::Result<std::expected<void, std::string>>;
     [[nodiscard]] auto stopRecording() -> ats::Result<void>;
+
+    // The recording events raised since the last call, e.g. a write that failed: see RecordingEvents::contains(). Those
+    // raised before a recording started are discarded once it starts. From any thread, without a task. For a single
+    // reader, since reading clears them
+    [[nodiscard]] auto readRecordingEvents() -> event_flags::Events;
 
 private:
     // What startRecording() and stopRecording() run on the manager's thread
@@ -57,6 +78,9 @@ private:
     ae::audio_device::ChannelCount_t m_firstOutputChannel;
     // Changes whenever a recording starts or stops: the write task of a recording runs while this holds its id
     std::uint64_t m_recordingId;
+    RecordingEvents m_recordingEvents;
+    // The frames the recording's ring dropped that FramesDropped already told: only new drops raise it again
+    std::size_t m_reportedDroppedFrames;
 };
 
 export [[nodiscard]] auto makeAudioRecorderManager(ats::AsyncTaskScheduler& scheduler, unsigned int threadId,
