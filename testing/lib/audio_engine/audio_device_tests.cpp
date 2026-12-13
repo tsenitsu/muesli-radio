@@ -52,17 +52,23 @@ TEST(AudioDevice, deviceId) {
     EXPECT_EQ(miniaudioId.value().nullbackend, 123);
 
 #ifdef _WIN32
-    const auto rtAudioId { audio_device::DeviceId { audio_device::RtAudioDeviceId { 123 } } };
+    // The CLSID of an ASIO driver, as bytes
+    audio_device::AsioDeviceId asioDriver {};
+    asioDriver.m_clsid[0] = std::byte { 123 };
 
-    EXPECT_EQ(rtAudioId, audio_device::DeviceId { audio_device::RtAudioDeviceId { 123 } });
+    const auto asioId { audio_device::DeviceId { asioDriver } };
+
+    EXPECT_EQ(asioId, audio_device::DeviceId { asioDriver });
+    asioDriver.m_clsid[15] = std::byte { 1 };
+    EXPECT_NE(asioId, audio_device::DeviceId { asioDriver });
     // Same number, different audio libraries: not the same device
-    EXPECT_NE(rtAudioId, nullBackendId);
+    EXPECT_NE(asioId, nullBackendId);
 
-    const auto rtAudioValue { rtAudioId.id<audio_device::RtAudioDeviceId>() };
-    ASSERT_TRUE(rtAudioValue.has_value());
-    EXPECT_EQ(rtAudioValue.value().m_value, 123u);
+    const auto asioValue { asioId.id<audio_device::AsioDeviceId>() };
+    ASSERT_TRUE(asioValue.has_value());
+    EXPECT_EQ(asioValue.value().m_clsid[0], std::byte { 123 });
 
-    EXPECT_FALSE(rtAudioId.id<ma_device_id>().has_value());
-    EXPECT_FALSE(nullBackendId.id<audio_device::RtAudioDeviceId>().has_value());
+    EXPECT_FALSE(asioId.id<ma_device_id>().has_value());
+    EXPECT_FALSE(nullBackendId.id<audio_device::AsioDeviceId>().has_value());
 #endif
 }

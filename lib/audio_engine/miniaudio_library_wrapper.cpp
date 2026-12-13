@@ -22,13 +22,14 @@ auto toMaDeviceType(const audio_stream_params::AudioStreamType streamType) -> ma
 
 }
 
-MiniaudioLibraryWrapper::MiniaudioLibraryWrapper(const LogCallback& logCallback, const audio_driver::AudioDriver audioDriver)
- :  AudioLibraryWrapper { logCallback },
+MiniaudioLibraryWrapper::MiniaudioLibraryWrapper(const LogCallback& logCallback, const audio_driver::AudioDriver audioDriver, BackendEvents& backendEvents)
+ :  AudioLibraryWrapper { logCallback, backendEvents },
     m_backend { nullptr },
     m_context {},
     m_log {},
     m_device {},
-    m_loopbackSilenceDevice {} {
+    m_loopbackSilenceDevice {},
+    m_isStopping { false } {
 
     const auto backendResult { audio_driver::toBackend(audioDriver) };
 
@@ -59,6 +60,7 @@ MiniaudioLibraryWrapper::MiniaudioLibraryWrapper(const LogCallback& logCallback,
 }
 
 MiniaudioLibraryWrapper::~MiniaudioLibraryWrapper() {
+    m_isStopping.store(true, std::memory_order_release);
     ma_device_uninit(&m_device);
     ma_device_uninit(&m_loopbackSilenceDevice);
 
@@ -166,6 +168,7 @@ auto MiniaudioLibraryWrapper::openStream(const audio_stream_params::AudioStreamP
 
     deviceConfig.pContext                   = &m_context;
     deviceConfig.dataCallback               = miniaudioAudioCallback;
+    deviceConfig.notificationCallback       = miniaudioNotificationCallback;
     deviceConfig.sampleRate                 = audioStreamParams.m_sampleRate;
     deviceConfig.periodSizeInFrames         = audioStreamParams.m_bufferLength;
     deviceConfig.periods                    = audioStreamParams.m_periodSize;
@@ -244,7 +247,11 @@ auto MiniaudioLibraryWrapper::openStream(const audio_stream_params::AudioStreamP
 }
 
 auto MiniaudioLibraryWrapper::closeStream() -> void {
+    // A running device is stopped first
+    m_isStopping.store(true, std::memory_order_release);
     ma_device_uninit(&m_device);
+    m_isStopping.store(false, std::memory_order_release);
+
     ma_device_uninit(&m_loopbackSilenceDevice);
 }
 
@@ -269,7 +276,11 @@ auto MiniaudioLibraryWrapper::startStream() -> bool {
 }
 
 auto MiniaudioLibraryWrapper::stopStream() -> bool {
+    // miniaudio reports the stop before ma_device_stop() returns
+    m_isStopping.store(true, std::memory_order_release);
     const auto isStopped { ma_device_stop(&m_device) == MA_SUCCESS };
+    m_isStopping.store(false, std::memory_order_release);
+
     auto isSilenceDeviceStopped { true };
 
     if (ma_device_get_type(&m_device) == ma_device_type_loopback) {
@@ -316,8 +327,36 @@ auto MiniaudioLibraryWrapper::miniaudioAudioCallback(ma_device* device, void* ou
     miniaudio->m_outputAudioBuffer->writeToRawBuffer(static_cast<float*>(outputBuffer), device->playback.channels, frameCount);
 }
 
+// Only the stream's device has a notification callback, not the silence device of a loopback stream
+auto MiniaudioLibraryWrapper::miniaudioNotificationCallback(const ma_device_notification* notification) -> void {
+    const auto& miniaudio { *static_cast<const MiniaudioLibraryWrapper*>(notification->pDevice->pUserData) };
+
+    switch (notification->type) {
+        // An error miniaudio could not recover from, e.g. the device was unplugged and could not be reinitialized
+        case ma_device_notification_type_errored:
+            miniaudio.m_backendEvents.raise(BackendEvent::DeviceLost);
+            break;
+
+        // A stop the wrapper did not ask for: the backend stopped the device, e.g. after an error, which not every backend
+        // reports
+        case ma_device_notification_type_stopped:
+            if (not miniaudio.m_isStopping.load(std::memory_order_acquire))
+                miniaudio.m_backendEvents.raise(BackendEvent::DeviceLost);
+
+            break;
+
+        case ma_device_notification_type_rerouted:
+            miniaudio.m_backendEvents.raise(BackendEvent::Rerouted);
+            break;
+
+        // The start was asked for by the wrapper. Interruptions are iOS only, unlocking is Web Audio only
+        default:
+            break;
+    }
+}
+
 template<>
-auto makeAudioLibraryWrapper<MiniaudioLibraryWrapper>(const LogCallback& logCallback, audio_driver::AudioDriver audioDriver) -> std::expected<std::unique_ptr<AudioLibraryWrapper>, std::string> {
+auto makeAudioLibraryWrapper<MiniaudioLibraryWrapper>(const LogCallback& logCallback, audio_driver::AudioDriver audioDriver, BackendEvents& backendEvents) -> std::expected<std::unique_ptr<AudioLibraryWrapper>, std::string> {
     auto errorMessage { std::string { "Miniaudio library wrapper creation error:" } };
 
     if (const auto api { toBackend(audioDriver) }; not api.has_value()) {
@@ -327,7 +366,7 @@ auto makeAudioLibraryWrapper<MiniaudioLibraryWrapper>(const LogCallback& logCall
     std::unique_ptr<MiniaudioLibraryWrapper> miniaudioLibraryWrapper { nullptr };
 
     try {
-        miniaudioLibraryWrapper = std::make_unique<MiniaudioLibraryWrapper>(logCallback, audioDriver);
+        miniaudioLibraryWrapper = std::make_unique<MiniaudioLibraryWrapper>(logCallback, audioDriver, backendEvents);
     } catch (const std::exception& e) {
         return std::unexpected { std::format("{} {}", errorMessage, e.what()) };
     }

@@ -6,7 +6,7 @@ namespace audio_engine::audio_driver {
 
 auto toString(const AudioDriver driver) -> std::expected<std::string, std::string> {
 #ifdef _WIN32
-    // ASIO is provided by RtAudio: it has no miniaudio backend
+    // ASIO has no miniaudio backend: the ASIO wrapper hosts its drivers
     if (driver == AudioDriver::Asio)
         return std::string { "ASIO" };
 #endif

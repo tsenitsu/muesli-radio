@@ -12,18 +12,18 @@ export using ChannelCount_t = unsigned int;
 export using Flags_t = unsigned int;
 
 #ifdef _WIN32
-// RtAudio identifies devices with a plain unsigned int. A dedicated type gives it its own
-// alternative in LibraryDeviceId_t and makes DeviceId::id<RtAudioDeviceId>() self-explanatory.
-export struct RtAudioDeviceId final {
-    unsigned int m_value;
+// An ASIO driver is identified by the CLSID of its COM class, kept as its 16 bytes so that this module needs no Windows
+// header. Its input and output devices share the id: a process loads one ASIO driver, which serves both
+export struct AsioDeviceId final {
+    std::array<std::byte, 16> m_clsid;
 
-    auto operator==(const RtAudioDeviceId&) const -> bool = default;
+    auto operator==(const AsioDeviceId&) const -> bool = default;
 };
 #endif
 
 // One alternative per audio library, each with its own DeviceId constructor
 #ifdef _WIN32
-using LibraryDeviceId_t = std::variant<ma_device_id, RtAudioDeviceId>;
+using LibraryDeviceId_t = std::variant<ma_device_id, AsioDeviceId>;
 #else
 using LibraryDeviceId_t = std::variant<ma_device_id>;
 #endif
@@ -32,7 +32,7 @@ export class DeviceId final {
 public:
     explicit DeviceId(const ma_device_id& id);
 #ifdef _WIN32
-    explicit DeviceId(RtAudioDeviceId id);
+    explicit DeviceId(AsioDeviceId id);
 #endif
 
     // Returns the id in audio library T's representation, or an error if another library produced it.

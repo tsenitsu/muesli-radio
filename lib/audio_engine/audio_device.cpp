@@ -8,7 +8,7 @@ DeviceId::DeviceId(const ma_device_id& id)
  :  m_id { id } {}
 
 #ifdef _WIN32
-DeviceId::DeviceId(const RtAudioDeviceId id)
+DeviceId::DeviceId(const AsioDeviceId id)
  :  m_id { id } {}
 #endif
 

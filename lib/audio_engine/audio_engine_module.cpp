@@ -6,7 +6,7 @@ export import audio_stream_params;
 export import audio_library_wrapper;
 export import miniaudio_library_wrapper;
 #ifdef _WIN32
-export import rtaudio_library_wrapper;
+export import asio_library_wrapper;
 #endif
 export import audio_buffer;
 export import audio_mixer;
@@ -22,9 +22,9 @@ namespace audio_engine {
 
 export class AudioEngine {
 public:
-    // audioLibraryWrapper must not be null
     AudioEngine(const audio_library_wrapper::LogCallback& logCallback,
-                std::unique_ptr<audio_library_wrapper::AudioLibraryWrapper> audioLibraryWrapper);
+                std::unique_ptr<audio_library_wrapper::AudioLibraryWrapper> audioLibraryWrapper,
+                std::unique_ptr<audio_library_wrapper::BackendEvents> backendEvents);
 
     virtual ~AudioEngine() = default;
 
@@ -35,6 +35,12 @@ public:
     }
 
     [[nodiscard]] auto probeDevices() -> std::expected<void, std::string>;
+
+    // The backend events raised since the last call, e.g. a device that went away: see BackendEvents::contains(). Those
+    // raised before a stream started are discarded once it starts. For a single reader, since reading clears them
+    [[nodiscard]] auto readBackendEvents() -> event_flags::Events {
+        return m_backendEvents->read();
+    }
 
     [[nodiscard]] auto defaultInputAudioDeviceName() const -> std::expected<std::string, std::string>;
     [[nodiscard]] auto defaultOutputAudioDeviceName() const -> std::expected<std::string, std::string>;
@@ -130,6 +136,9 @@ private:
     audio_library_wrapper::LogCallback m_logCallback;
     audio_library_wrapper::AudioCallback m_audioCallback;
     audio_connections::AudioConnections m_outputConnections;
+
+    // Every wrapper the engine makes raises its backend events here. Declared before the wrapper, so that it outlives it
+    std::unique_ptr<audio_library_wrapper::BackendEvents> m_backendEvents;
 
 protected:
     // Declared last, so that it is destroyed first: its stream, and the audio thread with it, stops before anything the

@@ -4,6 +4,8 @@ add_executable(
   audio_format_tests.cpp
   audio_device_tests.cpp
   audio_stream_params_tests.cpp
+  event_flags_tests.cpp
+  miniaudio_library_wrapper_tests.cpp
   audio_buffer_tests.cpp
   audio_engine_tests.cpp
   channel_routing_tests.cpp
