@@ -18,7 +18,8 @@ namespace managers {
 // events run on the caller's thread
 export class AudioEngineManager final: public ats::TaskManager {
 public:
-    AudioEngineManager(ats::AsyncTaskScheduler& scheduler, unsigned int threadId, LoggerManager& loggerManager);
+    AudioEngineManager(ats::AsyncTaskScheduler& scheduler, unsigned int threadId, LoggerManager& loggerManager,
+                       ae::audio_driver::AudioDriver audioDriver);
     ~AudioEngineManager() override;
 
     [[nodiscard]] static auto allowedSampleRates() -> decltype(ae::AudioEngine::allowedSampleRates())&;
@@ -88,7 +89,9 @@ private:
     std::unique_ptr<ae::AudioEngine> m_audioEngine;
 };
 
+// The engine starts with audioDriver. Tests take the Null driver, which needs no audio device or server
 export [[nodiscard]] auto makeAudioEngineManager(ats::AsyncTaskScheduler& scheduler, unsigned int threadId,
-    LoggerManager& loggerManager) -> std::expected<std::unique_ptr<AudioEngineManager>, std::string>;
+    LoggerManager& loggerManager, ae::audio_driver::AudioDriver audioDriver = ae::audio_driver::availableAudioDrivers[0])
+    -> std::expected<std::unique_ptr<AudioEngineManager>, std::string>;
 
 }

@@ -8,14 +8,15 @@ namespace ats = async_task_scheduler;
 
 namespace managers {
 
-AudioEngineManager::AudioEngineManager(ats::AsyncTaskScheduler& scheduler, const unsigned int threadId, LoggerManager& loggerManager)
+AudioEngineManager::AudioEngineManager(ats::AsyncTaskScheduler& scheduler, const unsigned int threadId, LoggerManager& loggerManager,
+                                       const ae::audio_driver::AudioDriver audioDriver)
   : TaskManager { scheduler, threadId },
     m_loggerManager { loggerManager },
     m_logCallback { [this] (const logger::LogLevel level, std::string_view entity, std::string_view message) { m_loggerManager.log(level, entity, message); } },
     m_backendEvents {},
     m_audioEngine { nullptr } {
-    const auto engineMade { enqueue([this] () -> std::expected<void, std::string> {
-        auto audioEngineResult { ae::makeAudioEngine(m_logCallback, m_backendEvents) };
+    const auto engineMade { enqueue([this, audioDriver] () -> std::expected<void, std::string> {
+        auto audioEngineResult { ae::makeAudioEngine(m_logCallback, m_backendEvents, audioDriver) };
 
         if (not audioEngineResult.has_value())
             return std::unexpected { std::move(audioEngineResult).error() };
@@ -162,9 +163,10 @@ auto AudioEngineManager::outputLevels(std::span<float> outputLevels) const -> vo
 
 auto makeAudioEngineManager(ats::AsyncTaskScheduler& scheduler,
                             const unsigned int threadId,
-                            LoggerManager& loggerManager) -> std::expected<std::unique_ptr<AudioEngineManager>, std::string> {
+                            LoggerManager& loggerManager,
+                            const ae::audio_driver::AudioDriver audioDriver) -> std::expected<std::unique_ptr<AudioEngineManager>, std::string> {
     try {
-        return std::make_unique<AudioEngineManager>(scheduler, threadId, loggerManager);
+        return std::make_unique<AudioEngineManager>(scheduler, threadId, loggerManager, audioDriver);
     } catch (const std::exception& e) {
         return std::unexpected { std::string { e.what() } };
     }
