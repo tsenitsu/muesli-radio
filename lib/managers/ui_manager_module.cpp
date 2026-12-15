@@ -4,8 +4,7 @@ import std;
 
 import main_window;
 import audio_device;
-import audio_engine_manager;
-import audio_recorder_manager;
+import app_controller;
 import channel_routing;
 
 namespace managers {
@@ -17,7 +16,8 @@ struct InputRowState {
 
 export class UiManager final {
 public:
-    explicit UiManager(std::expected<AudioEngineManager*, std::string>&& engineManagerResult, AudioRecorderManager* audioRecorderManager);
+    // Reaches the managers only through appController. Without one, the window shows why, with its controls disabled
+    explicit UiManager(std::expected<AppController*, std::string>&& appController);
     auto run() const -> void;
 
 private:
@@ -30,12 +30,21 @@ private:
     auto setupRecordingToggle() const -> void;
     auto setupSelectFolderButton() -> void;
     auto setupLoopbackToggle() -> void;
+    // Every POLL_INTERVAL, the controller reacts to the managers' events, and the window shows what it did
+    auto setupEventPolling() -> void;
+
+    // The rows and meters of the open devices, from scratch: a stream that opens comes with a new mixer, with nothing routed
+    auto showDevices() -> void;
+    // Removes them once the devices closed by themselves. The selections stay, to open the devices again
+    auto hideDevices() -> void;
+    auto showReaction(const Reaction& reaction) -> void;
     auto addInputRows() -> void;
     auto addOutputRows() const -> void;
     [[nodiscard]] auto canPairDevices(std::optional<unsigned int> inputIndex, std::optional<unsigned int> outputIndex) const -> bool;
 
-    AudioEngineManager* m_audioEngineManager;
-    AudioRecorderManager* m_audioRecorderManager;
+    static constexpr std::chrono::milliseconds POLL_INTERVAL { 100 };
+
+    AppController* m_appController;
     std::vector<audio_engine::audio_device::AudioDeviceSummary> m_inputAudioDeviceSummaryList;
     std::vector<audio_engine::audio_device::AudioDeviceSummary> m_outputAudioDeviceSummaryList;
     std::optional<unsigned int> m_selectedSampleRateIndex;
@@ -53,7 +62,6 @@ private:
     std::unique_ptr<ui::components::MainWindow> m_mainWindow;
 };
 
-export [[nodiscard]] auto makeUiManager(std::expected<AudioEngineManager*, std::string>&& engineManagerResult,
-                                        AudioRecorderManager* audioRecorderManager) -> std::unique_ptr<UiManager>;
+export [[nodiscard]] auto makeUiManager(std::expected<AppController*, std::string>&& appController) -> std::unique_ptr<UiManager>;
 
 }

@@ -58,6 +58,8 @@ private:
     static auto asioBufferSwitchTimeInfo(ASIOTime* timeInfo, long bufferIndex, ASIOBool directProcess) -> ASIOTime*;
     static auto asioSampleRateDidChange(ASIOSampleRate sampleRate) -> void;
     static auto asioMessage(long selector, long value, void* message, double* opt) -> long;
+    // For the callbacks above: raises event for the wrapper whose stream is open, if any
+    static auto raiseForStreamOwner(BackendEvent event) -> void;
 
     auto refreshDeviceCache() -> void;
     [[nodiscard]] auto streamDriverId(const audio_stream_params::AudioStreamParams& audioStreamParams) const -> std::optional<audio_device::AsioDeviceId>;
@@ -88,9 +90,6 @@ private:
     std::vector<ASIOBufferInfo> m_bufferInfos {};
     std::vector<ASIOSampleType> m_sampleTypes {};
     audio_device::ChannelCount_t m_inputChannels { 0 };
-
-    // Set while a buffer switch runs: some drivers call again before the previous one has returned
-    std::atomic<bool> m_inBufferSwitch { false };
 
     // Block staging. The audio thread owns these while the stream runs; they are only
     // written from openStream()/startStream() while it is stopped.

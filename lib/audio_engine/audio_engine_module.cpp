@@ -48,6 +48,10 @@ public:
                                    audio_stream_params::BufferLength_t bufferLength,
                                    audio_device::SampleRate_t sampleRate) -> std::expected<void, std::string>;
 
+    // Stops the running stream and closes its devices, even when they refuse to stop: audioStreamParams() fails from then on,
+    // and every ring is disconnected. Does nothing without a stream
+    auto stopStream() -> void;
+
     [[nodiscard]] auto audioMixer() -> const std::unique_ptr<audio_mixer::AudioMixer<float>>& {
         return m_audioMixer;
     }
@@ -58,10 +62,10 @@ public:
 
     // From the next block on, the audio callback writes channels [firstChannel, firstChannel + ringAudioBuffer.numberOfChannels())
     // of every block to ringAudioBuffer, the input channels counting first, then the output ones. A block that doesn't fit is
-    // dropped whole. The caller is the ring's only reader, and keeps it alive until disconnect() returns. A stream or driver
-    // change disconnects every ring. The channels are checked against the last stream opened, which may no longer run: get
-    // them from audioStreamParams() first, which fails then. Not thread safe: connectOutput(), disconnect(), stream and
-    // driver changes must not overlap
+    // dropped whole. The caller is the ring's only reader, and keeps it alive until disconnect() returns. A stream change, a
+    // stop or a driver change disconnects every ring. The channels are checked against the last stream opened, which may no
+    // longer run: get them from audioStreamParams() first, which fails then. Not thread safe: connectOutput(), disconnect(),
+    // stream and driver changes must not overlap
     [[nodiscard]] auto connectOutput(ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer,
                                      audio_device::ChannelCount_t firstChannel) -> std::expected<void, std::string>;
 

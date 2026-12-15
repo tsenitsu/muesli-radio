@@ -123,6 +123,18 @@ auto AudioEngine::startStream(std::optional<std::string> inputDeviceName,
     return replaceStream(std::move(streamParamsResult).value());
 }
 
+auto AudioEngine::stopStream() -> void {
+    // Unlike closeStream(), which keeps a stream that refuses to stop for replaceStream() to go on with: the wrapper stops it
+    // first, then cuts it off either way
+    if (m_audioLibraryWrapper->isStreamOpen()) {
+        m_audioLibraryWrapper->closeStream();
+    }
+
+    // From here on the audio callback isn't called, and disconnectAll() waits for one still writing to a ring: the rings are
+    // free
+    m_outputConnections.disconnectAll();
+}
+
 auto AudioEngine::audioStreamParams() const -> std::expected<std::shared_ptr<const audio_stream_params::AudioStreamParams>, std::string> {
     if (m_audioStreamParams == nullptr or not m_audioLibraryWrapper->isStreamRunning()) {
         return std::unexpected { std::string { "Audio stream is not running" } };
@@ -177,11 +189,17 @@ auto AudioEngine::openStream() const -> bool {
     if (m_audioStreamParams == nullptr)
         return false;
 
-    if (not m_audioLibraryWrapper->openStream(*m_audioStreamParams, m_audioCallback) or not m_audioLibraryWrapper->startStream())
+    if (not m_audioLibraryWrapper->openStream(*m_audioStreamParams, m_audioCallback))
         return false;
 
+    // Closed rather than held until the next stream: an ASIO driver would stay unavailable to other applications meanwhile
+    if (not m_audioLibraryWrapper->startStream()) {
+        m_audioLibraryWrapper->closeStream();
+        return false;
+    }
+
     // What was raised before the stream started is about earlier streams, or comes from drivers that ask for a reset while
-    // their stream opens: a reader that reopens the stream on SettingsChanged would loop on those
+    // their stream opens: a reader that closes the stream on SettingsChanged would close this one at once
     std::ignore = m_backendEvents.read();
     return true;
 }

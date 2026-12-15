@@ -25,6 +25,10 @@ public:
     auto updateOutputFolderPath(std::string_view path) const -> void;
     auto configureMeters(unsigned int inputs, unsigned int outputs, std::function<std::span<const float>()> onTimerCallbackInput, std::function<std::span<const float>()> onTimerCallbackOutput) const -> void;
     auto configureLoopbackToggle(std::function<bool(bool)> onToggle) const -> void;
+    // Calls onTimer every interval on the UI thread, while the window runs
+    auto configurePolling(std::chrono::milliseconds interval, std::function<void()> onTimer) const -> void;
+    // Turns the recording toggle on or off without calling its callback, e.g. once a recording stopped by itself
+    auto updateRecordingToggle(bool isOn) const -> void;
 
     auto resetAudioDevicesControls() const -> void;
 

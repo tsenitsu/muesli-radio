@@ -49,6 +49,7 @@ public:
     [[nodiscard]] virtual auto audioDriver() const -> std::expected<audio_driver::AudioDriver, std::string> = 0;
     [[nodiscard]] virtual auto openStream(const audio_stream_params::AudioStreamParams& audioStreamParams,
         const AudioCallback& audioCallback) -> bool = 0;
+    // Stops a running stream first. Its audio callback isn't called afterwards, even when the device refused to stop
                   virtual auto closeStream() -> void = 0;
     [[nodiscard]] virtual auto startStream() -> bool = 0;
     [[nodiscard]] virtual auto stopStream() -> bool = 0;

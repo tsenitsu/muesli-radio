@@ -82,6 +82,10 @@ auto AudioEngineManager::startStream(std::optional<std::string> inputDeviceName,
     });
 }
 
+auto AudioEngineManager::stopStream() -> ats::Result<void> {
+    return enqueue([this] () { m_audioEngine->stopStream(); });
+}
+
 auto AudioEngineManager::readBackendEvents() -> event_flags::Events {
     return m_backendEvents.read();
 }

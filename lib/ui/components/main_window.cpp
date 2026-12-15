@@ -35,6 +35,8 @@ public:
     auto updateOutputFolderPath(std::string_view path) -> void;
     auto configureMeters(unsigned int inputs, unsigned int outputs, std::function<std::span<const float>()> onTimerCallbackInput, std::function<std::span<const float>()> onTimerCallbackOutput) -> void;
     auto configureLoopbackToggle(std::function<bool(bool)> onToggle) -> void;
+    auto configurePolling(std::chrono::milliseconds interval, std::function<void()> onTimer) -> void;
+    auto updateRecordingToggle(bool isOn) -> void;
 
     auto resetAudioDevicesControls() -> void;
 
@@ -95,6 +97,9 @@ private:
 
     std::vector<std::unique_ptr<ToastPopup>> m_toasts;
     std::vector<std::unique_ptr<ToastPopup>> m_toastToBeDeleted;
+
+    // Declared last, so that it stops first: its callback can reach any of the above
+    visage::EventTimer m_pollingTimer;
 };
 
 MainWindow::MainWindow()
@@ -145,6 +150,14 @@ auto MainWindow::configureMeters(const unsigned int inputs, const unsigned int o
 
 auto MainWindow::configureLoopbackToggle(std::function<bool(bool)> onToggle) const -> void {
     m_mainWindowImplementation->configureLoopbackToggle(std::move(onToggle));
+}
+
+auto MainWindow::configurePolling(const std::chrono::milliseconds interval, std::function<void()> onTimer) const -> void {
+    m_mainWindowImplementation->configurePolling(interval, std::move(onTimer));
+}
+
+auto MainWindow::updateRecordingToggle(const bool isOn) const -> void {
+    m_mainWindowImplementation->updateRecordingToggle(isOn);
 }
 
 auto MainWindow::configureSelectFolderButton(std::function<void()> onClick) const -> void {
@@ -345,6 +358,15 @@ auto MainWindow::MainWindowImplementation::updateOutputFolderPath(std::string_vi
 
 auto MainWindow::MainWindowImplementation::configureLoopbackToggle(std::function<bool(bool)> onToggle) -> void {
     m_loopbackToggle.onToggle(std::move(onToggle));
+}
+
+auto MainWindow::MainWindowImplementation::configurePolling(const std::chrono::milliseconds interval, std::function<void()> onTimer) -> void {
+    m_pollingTimer.onTimerCallback().add(std::move(onTimer));
+    m_pollingTimer.startTimer(static_cast<int>(interval.count()));
+}
+
+auto MainWindow::MainWindowImplementation::updateRecordingToggle(const bool isOn) -> void {
+    m_recordingButton.toggleState(isOn, false);
 }
 
 auto MainWindow::MainWindowImplementation::resetAudioDevicesControls() -> void {
@@ -717,6 +739,8 @@ auto MainWindow::MainWindowImplementation::clearInputs() -> void {
     m_inputFromLabels.clear();
 
     for (auto& fromDropdown : m_inputFromDropdowns) {
+        // Its list first: an open one would outlive the dropdown it points back to
+        fromDropdown->reset();
         m_applicationWindow.removeChild(fromDropdown.get());
     }
     m_inputFromDropdowns.clear();
@@ -727,6 +751,7 @@ auto MainWindow::MainWindowImplementation::clearInputs() -> void {
     m_inputToLabels.clear();
 
     for (auto& toDropdown : m_inputToDropdowns) {
+        toDropdown->reset();
         m_applicationWindow.removeChild(toDropdown.get());
     }
     m_inputToDropdowns.clear();
@@ -746,6 +771,8 @@ auto MainWindow::MainWindowImplementation::clearOutputs() -> void {
     m_outputToLabels.clear();
 
     for (auto& toDropdown : m_outputToDropdowns) {
+        // Its list first: an open one would outlive the dropdown it points back to
+        toDropdown->reset();
         m_applicationWindow.removeChild(toDropdown.get());
     }
     m_outputToDropdowns.clear();

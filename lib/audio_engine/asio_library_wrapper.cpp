@@ -21,6 +21,13 @@ namespace {
 // ASIO stream at a time
 std::atomic<AsioLibraryWrapper*> streamOwner { nullptr };
 
+// Set while a buffer switch runs: some drivers call again before the previous one has returned, and closeStream() waits for
+// it. Outside the wrapper, which a late switch would otherwise reach once it's gone
+std::atomic<bool> inBufferSwitch { false };
+
+// How many message callbacks run, for closeStream() to wait for them as well: drivers may send messages from several threads
+std::atomic<unsigned int> runningMessages { 0 };
+
 // The sample rates a probe asks the drivers about
 constexpr std::array<audio_device::SampleRate_t, 13> kProbedSampleRates {
     8000, 11025, 16000, 22050, 32000, 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000
@@ -689,8 +696,13 @@ auto AsioLibraryWrapper::closeStream() -> void {
     if (m_isStreamRunning)
         std::ignore = stopStream();
 
-    // Callbacks from here on, which a driver that failed to stop could still make, reach no wrapper
-    streamOwner.store(nullptr, std::memory_order_release);
+    // Callbacks from here on, which a driver that failed to stop could still make, reach no wrapper. One still running is
+    // waited for, as the buffers go below, and the wrapper may go next: each tells it runs before it reads the owner, so
+    // either it finds none or this sees it
+    streamOwner.store(nullptr, std::memory_order_seq_cst);
+
+    while (inBufferSwitch.load(std::memory_order_seq_cst) or runningMessages.load(std::memory_order_seq_cst) != 0)
+        std::this_thread::yield();
 
     if (const auto result { m_driver->disposeBuffers() }; result != ASE_OK)
         logMessage(logger::LogLevel::Warning, std::format("Can not dispose of the driver's buffers: {}", asioErrorText(result)));
@@ -709,7 +721,7 @@ auto AsioLibraryWrapper::startStream() -> bool {
 
     // Restart from a clean block boundary: a previous stop may have left a partial block behind
     m_blockPosition = 0;
-    m_inBufferSwitch.store(false, std::memory_order_relaxed);
+    inBufferSwitch.store(false, std::memory_order_relaxed);
     m_inputAudioBuffer->clear();
     m_outputAudioBuffer->clear();
 
@@ -756,20 +768,26 @@ auto AsioLibraryWrapper::isStreamRunning() const -> bool {
 }
 
 auto AsioLibraryWrapper::asioBufferSwitch(const long bufferIndex, [[maybe_unused]] const ASIOBool directProcess) -> void {
-    auto* const owner { streamOwner.load(std::memory_order_acquire) };
-
     // ASIO numbers the halves of its double buffers 0 and 1
-    if (owner == nullptr or (bufferIndex != 0 and bufferIndex != 1))
+    if (bufferIndex != 0 and bufferIndex != 1)
         return;
 
     // Some drivers call again before the previous buffer switch has returned, as PortAudio found. The late one is skipped
     // rather than running two at once over the block staging
-    if (owner->m_inBufferSwitch.exchange(true, std::memory_order_acquire))
+    if (inBufferSwitch.exchange(true, std::memory_order_seq_cst))
         return;
 
     // Cleared even if the audio callback throws: a driver that catches the exception would otherwise see every later
     // buffer switch skipped
-    const FlagClearer inBufferSwitchClearer { .m_flag = owner->m_inBufferSwitch };
+    const FlagClearer inBufferSwitchClearer { .m_flag = inBufferSwitch };
+
+    // Read once the flag is set, as closeStream() clears the owner before it reads the flag: either this switch finds no
+    // owner, or the close waits for it to return before the buffers go
+    auto* const owner { streamOwner.load(std::memory_order_seq_cst) };
+
+    if (owner == nullptr)
+        return;
+
     owner->processDeviceBuffers(static_cast<std::size_t>(bufferIndex));
 }
 
@@ -782,19 +800,10 @@ auto AsioLibraryWrapper::asioBufferSwitchTimeInfo([[maybe_unused]] ASIOTime* con
 
 // Also with 0 Hz, when the driver lost its clock: the stream must be reopened either way
 auto AsioLibraryWrapper::asioSampleRateDidChange([[maybe_unused]] const ASIOSampleRate sampleRate) -> void {
-    if (const auto* const owner { streamOwner.load(std::memory_order_acquire) }; owner != nullptr)
-        owner->m_backendEvents.raise(BackendEvent::SettingsChanged);
+    raiseForStreamOwner(BackendEvent::SettingsChanged);
 }
 
 auto AsioLibraryWrapper::asioMessage(const long selector, const long value, [[maybe_unused]] void* const message, [[maybe_unused]] double* const opt) -> long {
-    const auto* const owner { streamOwner.load(std::memory_order_acquire) };
-
-    // Drivers may send messages from the audio thread: raising an event takes no lock and allocates nothing
-    const auto raise { [owner] (const BackendEvent event) {
-        if (owner != nullptr)
-            owner->m_backendEvents.raise(event);
-    } };
-
     switch (selector) {
         // Which of the messages below the host handles. Not kAsioBufferSizeChange, which the SDK leaves unsupported:
         // drivers send kAsioResetRequest instead
@@ -808,23 +817,36 @@ auto AsioLibraryWrapper::asioMessage(const long selector, const long value, [[ma
 
         // E.g. the buffer size changed in the driver's control panel. Nothing changes until the stream is reopened
         case kAsioResetRequest:
-            raise(BackendEvent::SettingsChanged);
+            raiseForStreamOwner(BackendEvent::SettingsChanged);
             return 1;
 
         // Audio was lost: the driver went out of sync, or could not keep up
         case kAsioResyncRequest:
         case kAsioOverload:
-            raise(BackendEvent::Dropout);
+            raiseForStreamOwner(BackendEvent::Dropout);
             return 1;
 
         case kAsioLatenciesChanged:
-            raise(BackendEvent::LatenciesChanged);
+            raiseForStreamOwner(BackendEvent::LatenciesChanged);
             return 1;
 
         // No time info (asioBufferSwitch() is enough), no time code, nothing else
         default:
             return 0;
     }
+}
+
+// Drivers may send messages from the audio thread: counting them, reading the owner and raising an event take no lock and
+// allocate nothing
+auto AsioLibraryWrapper::raiseForStreamOwner(const BackendEvent event) -> void {
+    // Counted before the owner is read, as closeStream() clears the owner before it reads the count: either this finds no
+    // owner, or the close waits for it to return
+    runningMessages.fetch_add(1, std::memory_order_seq_cst);
+
+    if (const auto* const owner { streamOwner.load(std::memory_order_seq_cst) }; owner != nullptr)
+        owner->m_backendEvents.raise(event);
+
+    runningMessages.fetch_sub(1, std::memory_order_release);
 }
 
 auto AsioLibraryWrapper::refreshDeviceCache() -> void {

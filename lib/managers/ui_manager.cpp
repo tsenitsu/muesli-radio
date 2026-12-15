@@ -36,9 +36,8 @@ auto makeMenuItems(const Range& range, Proj projection) -> std::vector<ui::compo
     return items;
 }
 
-UiManager::UiManager(std::expected<AudioEngineManager*, std::string>&& engineManagerResult, AudioRecorderManager* audioRecorderManager)
- :  m_audioEngineManager { nullptr },
-    m_audioRecorderManager { audioRecorderManager },
+UiManager::UiManager(std::expected<AppController*, std::string>&& appController)
+ :  m_appController { nullptr },
     m_inputAudioDeviceSummaryList {},
     m_outputAudioDeviceSummaryList {},
     m_selectedSampleRateIndex { std::nullopt },
@@ -55,20 +54,20 @@ UiManager::UiManager(std::expected<AudioEngineManager*, std::string>&& engineMan
     m_loopbackToggleOn { false },
     m_mainWindow { std::make_unique<ui::components::MainWindow>() } {
 
-    if (not engineManagerResult.has_value()) {
+    if (not appController.has_value()) {
         m_mainWindow->enableControls(false);
-        m_mainWindow->postToast(std::move(engineManagerResult).error());
+        m_mainWindow->postToast(std::move(appController).error());
         return;
     }
 
-    m_audioEngineManager = engineManagerResult.value();
-    if (m_audioEngineManager == nullptr or m_audioRecorderManager == nullptr) {
+    m_appController = appController.value();
+    if (m_appController == nullptr) {
         m_mainWindow->enableControls(false);
         m_mainWindow->postToast("An error occurred while trying to initialize the audio engine");
         return;
     }
 
-    const auto currentAudioDriver { m_audioEngineManager->audioDriver().get() };
+    const auto currentAudioDriver { m_appController->audioDriver() };
     if (not currentAudioDriver.has_value()) {
         m_mainWindow->enableControls(false);
         m_mainWindow->postToast(currentAudioDriver.error());
@@ -91,6 +90,7 @@ UiManager::UiManager(std::expected<AudioEngineManager*, std::string>&& engineMan
     setupRecordingToggle();
     setupSelectFolderButton();
     setupLoopbackToggle();
+    setupEventPolling();
 }
 
 auto UiManager::setupDriverDropdown(std::pair<int, std::string> defaultDriver) -> void {
@@ -104,12 +104,11 @@ auto UiManager::setupDriverDropdown(std::pair<int, std::string> defaultDriver) -
             );
         },
         [this](const unsigned int id, std::string_view) {
-            m_audioRecorderManager->stopRecording().get();
-
-            if (auto taskResult { m_audioEngineManager->audioDriver(audio_engine::audio_driver::availableAudioDrivers[id]).get() };
-                not taskResult.has_value()) {
+            // Stops the recording first
+            if (auto result { m_appController->audioDriver(audio_engine::audio_driver::availableAudioDrivers[id]) };
+                not result.has_value()) {
                 // The engine keeps its previous driver, and so does the dropdown
-                m_mainWindow->postToast(taskResult.error());
+                m_mainWindow->postToast(result.error());
                 return false;
             }
             m_mainWindow->resetAudioDevicesControls();
@@ -128,9 +127,9 @@ auto UiManager::setupDriverDropdown(std::pair<int, std::string> defaultDriver) -
 
 auto UiManager::setupSampleRateDropdown() -> void {
     m_mainWindow->configureSampleRateDropdown(
-        [this] {
+        [] {
             return makeMenuItems(
-                m_audioEngineManager->allowedSampleRates(),
+                AppController::allowedSampleRates(),
                 [](const auto& sampleRate) { return std::format("{} Hz", std::to_string(sampleRate)); }
             );
         },
@@ -149,7 +148,7 @@ auto UiManager::setupDeviceDropdowns() -> void {
             }
 
             std::vector<ui::components::MenuItem> items;
-            if (auto taskResult { m_audioEngineManager->inputAudioDeviceSummaryList().get() };
+            if (auto taskResult { m_appController->inputAudioDeviceSummaryList() };
                 not taskResult.has_value()) {
                 m_mainWindow->postToast(taskResult.error());
             } else {
@@ -177,7 +176,7 @@ auto UiManager::setupDeviceDropdowns() -> void {
     m_mainWindow->configureOutputDeviceDropdown(
         [this] {
             std::vector<ui::components::MenuItem> items;
-            if (auto taskResult { m_audioEngineManager->outputAudioDeviceSummaryList().get() };
+            if (auto taskResult { m_appController->outputAudioDeviceSummaryList() };
                 not taskResult.has_value()) {
                 m_mainWindow->postToast(taskResult.error());
             } else {
@@ -205,9 +204,9 @@ auto UiManager::setupDeviceDropdowns() -> void {
 
 auto UiManager::setupBufferLengthDropdown() -> void {
     m_mainWindow->configureBufferLengthDropdown(
-        [this] {
+        [] {
             return makeMenuItems(
-                m_audioEngineManager->allowedBufferLengths(),
+                AppController::allowedBufferLengths(),
                 [](const auto& bufferLength) { return std::to_string(bufferLength); }
             );
         },
@@ -231,7 +230,6 @@ auto UiManager::setupOpenDevicesButton() -> void {
 
         std::vector<float> localInputLevels;
         std::vector<float> localOutputLevels;
-        std::vector<InputRowState> localInputRowStates;
         RoutingList localInputRoutingList;
         RoutingList localOutputRoutingList;
 
@@ -240,7 +238,6 @@ auto UiManager::setupOpenDevicesButton() -> void {
             const auto& inputSummary { m_inputAudioDeviceSummaryList[m_selectedInputDeviceIndex.value()] };
             inputDeviceName = inputSummary.m_deviceName;
             localInputLevels.assign(inputSummary.m_channels, 0.f);
-            localInputRowStates.resize(inputSummary.m_channels);
             localInputRoutingList = audio_engine::audio_mixer::makeRoutingList(
                 static_cast<audio_engine::audio_mixer::Routing_t>(inputSummary.m_channels));
         } else {
@@ -266,47 +263,85 @@ auto UiManager::setupOpenDevicesButton() -> void {
             localOutputRoutingList = audio_engine::audio_mixer::makeStereoRoutingList(0);
         }
 
-        m_audioRecorderManager->stopRecording().get();
+        // Stops the recording first
+        auto result { m_appController->openDevices(AudioStreamSettings {
+            .m_inputDeviceName = std::move(inputDeviceName),
+            .m_outputDeviceName = std::move(outputDeviceName),
+            .m_loopbackDeviceName = std::move(loopbackDeviceName),
+            .m_bufferLength = AppController::allowedBufferLengths()[m_selectedBufferLengthIndex.value()],
+            .m_sampleRate = AppController::allowedSampleRates()[m_selectedSampleRateIndex.value()] }) };
 
-        auto taskResult { m_audioEngineManager->startStream(
-            std::move(inputDeviceName),
-            std::move(outputDeviceName),
-            std::move(loopbackDeviceName),
-            m_audioEngineManager->allowedBufferLengths()[m_selectedBufferLengthIndex.value()],
-            m_audioEngineManager->allowedSampleRates()[m_selectedSampleRateIndex.value()]).get() };
+        if (not result.has_value()) {
+            m_mainWindow->postToast(result.error());
 
-        if (not taskResult.has_value()) {
-            // Failure! The UI and class members remain completely untouched.
-            m_mainWindow->postToast(taskResult.error());
+            // The previous devices closed on the way: their rows and meters go with them. Otherwise the UI stays as it was
+            if (not m_appController->areDevicesOpen()) {
+                hideDevices();
+            }
+
             return;
         }
 
-        m_mainWindow->clearInputs();
-        m_mainWindow->clearOutputs();
-        m_mainWindow->clearMeters();
-
         m_inputLevels = std::move(localInputLevels);
         m_outputLevels = std::move(localOutputLevels);
-        m_inputRowStates = std::move(localInputRowStates);
         m_inputRoutingList = std::move(localInputRoutingList);
         m_outputRoutingList = std::move(localOutputRoutingList);
 
-        m_mainWindow->configureMeters(
-            static_cast<unsigned int>(m_inputLevels.size()),
-            static_cast<unsigned int>(m_outputLevels.size()),
-            [this]() -> std::span<const float> {
-                m_audioEngineManager->inputLevels(m_inputLevels);
-                return m_inputLevels;
-            },
-            [this]() -> std::span<const float> {
-                m_audioEngineManager->outputLevels(m_outputLevels);
-                return m_outputLevels;
-            });
-
-        addInputRows();
-        addOutputRows();
+        showDevices();
         m_mainWindow->postToast("Device(s) opened");
     });
+}
+
+auto UiManager::setupEventPolling() -> void {
+    m_mainWindow->configurePolling(POLL_INTERVAL, [this] { showReaction(m_appController->poll()); });
+}
+
+auto UiManager::showDevices() -> void {
+    m_mainWindow->clearInputs();
+    m_mainWindow->clearOutputs();
+    m_mainWindow->clearMeters();
+
+    m_inputRowStates.assign(m_inputLevels.size(), InputRowState {});
+
+    m_mainWindow->configureMeters(
+        static_cast<unsigned int>(m_inputLevels.size()),
+        static_cast<unsigned int>(m_outputLevels.size()),
+        [this]() -> std::span<const float> {
+            m_appController->inputLevels(m_inputLevels);
+            return m_inputLevels;
+        },
+        [this]() -> std::span<const float> {
+            m_appController->outputLevels(m_outputLevels);
+            return m_outputLevels;
+        });
+
+    addInputRows();
+    addOutputRows();
+}
+
+auto UiManager::hideDevices() -> void {
+    m_mainWindow->clearInputs();
+    m_mainWindow->clearOutputs();
+    m_mainWindow->clearMeters();
+
+    m_inputLevels.clear();
+    m_outputLevels.clear();
+    m_inputRowStates.clear();
+}
+
+auto UiManager::showReaction(const Reaction& reaction) -> void {
+    if (reaction.m_stopRecording) {
+        m_mainWindow->updateRecordingToggle(false);
+        m_mainWindow->enableControls(true);
+    }
+
+    if (reaction.m_closeDevices) {
+        hideDevices();
+    }
+
+    for (const auto& message : reaction.m_messages) {
+        m_mainWindow->postToast(message);
+    }
 }
 
 // Returns false, after telling the user, when the input and output devices can not be used together
@@ -320,7 +355,7 @@ auto UiManager::canPairDevices([[maybe_unused]] const std::optional<unsigned int
         return true;
 
     // A process can load only one ASIO driver, so a stream with both input and output must use the same ASIO device
-    if (const auto currentAudioDriver { m_audioEngineManager->audioDriver().get() }; not currentAudioDriver.has_value()) {
+    if (const auto currentAudioDriver { m_appController->audioDriver() }; not currentAudioDriver.has_value()) {
         m_mainWindow->postToast(currentAudioDriver.error());
     } else if (currentAudioDriver.value() == audio_engine::audio_driver::AudioDriver::Asio) {
         m_mainWindow->postToast("ASIO only supports the same device in duplex mode");
@@ -334,12 +369,12 @@ auto UiManager::canPairDevices([[maybe_unused]] const std::optional<unsigned int
 auto UiManager::addInputRows() -> void {
     for (std::size_t i { 0 }; i < m_inputLevels.size(); ++i) {
         m_mainWindow->addInputRow(
-            m_audioEngineManager->inputChannelName(
-                static_cast<audio_engine::audio_device::ChannelCount_t>(i)).get(),
+            m_appController->inputChannelName(
+                static_cast<audio_engine::audio_device::ChannelCount_t>(i)),
             [this, i](std::string channelName) {
-                m_audioEngineManager->inputChannelName(
+                m_appController->inputChannelName(
                     std::move(channelName),
-                    static_cast<audio_engine::audio_device::ChannelCount_t>(i)).get();
+                    static_cast<audio_engine::audio_device::ChannelCount_t>(i));
             },
             [this] { return makeRoutingItems(m_inputRoutingList); },
             [this, i](unsigned int id, std::string_view) {
@@ -349,7 +384,7 @@ auto UiManager::addInputRows() -> void {
                         ? *m_outputRoutingList[m_inputRowStates[i].toRoutingIndex.value()]
                         : *m_outputRoutingList.back()
                 };
-                m_audioEngineManager->inputChannelRouting(
+                m_appController->inputChannelRouting(
                     std::make_pair(*m_inputRoutingList[id], toRouting),
                     static_cast<audio_engine::audio_device::ChannelCount_t>(i));
                 return true;
@@ -358,7 +393,7 @@ auto UiManager::addInputRows() -> void {
             [this, i](unsigned int id, std::string_view) {
                 m_inputRowStates[i].toRoutingIndex = id;
                 if (not m_inputRowStates[i].fromRoutingIndex.has_value()) return true; // from not yet selected
-                m_audioEngineManager->inputChannelRouting(
+                m_appController->inputChannelRouting(
                     std::make_pair(
                         *m_inputRoutingList[m_inputRowStates[i].fromRoutingIndex.value()],
                         *m_outputRoutingList[id]),
@@ -371,16 +406,16 @@ auto UiManager::addInputRows() -> void {
 auto UiManager::addOutputRows() const -> void {
     for (std::size_t i { 0 }; i < m_outputLevels.size() / 2; ++i) {
         m_mainWindow->addOutputRow(
-            m_audioEngineManager->outputChannelName(
-                static_cast<audio_engine::audio_device::ChannelCount_t>(i)).get(),
+            m_appController->outputChannelName(
+                static_cast<audio_engine::audio_device::ChannelCount_t>(i)),
             [this, i](std::string channelName) {
-                m_audioEngineManager->outputChannelName(
+                m_appController->outputChannelName(
                     std::move(channelName),
-                    static_cast<audio_engine::audio_device::ChannelCount_t>(i)).get();
+                    static_cast<audio_engine::audio_device::ChannelCount_t>(i));
             },
             [this] { return makeRoutingItems(m_outputRoutingList); },
             [this, i](unsigned int id, std::string_view) {
-                m_audioEngineManager->outputChannelRouting(
+                m_appController->outputChannelRouting(
                     *m_outputRoutingList[id],
                     static_cast<audio_engine::audio_device::ChannelCount_t>(i));
                 return true;
@@ -412,9 +447,9 @@ auto UiManager::setupRecordingToggle() const -> void {
         }
 
         if (toggleOn) {
-            if (auto taskResult { m_audioRecorderManager->startRecording(
+            if (auto taskResult { m_appController->startRecording(
                     audio_engine::audio_format::availableRecordingFormats[m_selectedSampleFormatIndex.value()],
-                    m_selectedFolder).get() };
+                    m_selectedFolder) };
                 not taskResult.has_value()) {
                 m_mainWindow->postToast(taskResult.error());
                 return false;
@@ -424,7 +459,7 @@ auto UiManager::setupRecordingToggle() const -> void {
             return true;
         }
 
-        m_audioRecorderManager->stopRecording().get();
+        m_appController->stopRecording();
         m_mainWindow->enableControls(true);
         m_mainWindow->postToast("Recording stopped");
         return true;
@@ -447,20 +482,20 @@ auto UiManager::setupSelectFolderButton() -> void {
             return;
         }
 
-        if (std::error_code ec {}; not std::filesystem::is_directory(m_selectedFolder, ec) or ec) {
+        if (std::error_code ec {}; not std::filesystem::is_directory(folder.value(), ec) or ec) {
             m_mainWindow->postToast("Output folder does not exist");
             return;
         }
 
         m_mainWindow->updateOutputFolderPath(utils::pathToUtf8(folder.value()));
-        m_selectedFolder = std::move(std::move(folder).value());
+        m_selectedFolder = std::move(folder).value();
     });
 }
 
 auto UiManager::setupLoopbackToggle() -> void {
     m_mainWindow->configureLoopbackToggle([this] (const bool toggleOn)  {
         if (toggleOn) {
-            if (auto taskResult { m_audioEngineManager->audioDriver().get() }; not taskResult.has_value()) {
+            if (auto taskResult { m_appController->audioDriver() }; not taskResult.has_value()) {
                 m_mainWindow->postToast(taskResult.error());
             } else {
                 if (not audio_engine::audio_driver::isLoopbackSupported(taskResult.value())) {
@@ -487,9 +522,8 @@ auto UiManager::run() const -> void {
     m_mainWindow->run();
 }
 
-auto makeUiManager(std::expected<AudioEngineManager*, std::string>&& engineManagerResult,
-                   AudioRecorderManager* audioRecorderManager) -> std::unique_ptr<UiManager> {
-    return std::make_unique<UiManager>(std::move(engineManagerResult), audioRecorderManager);
+auto makeUiManager(std::expected<AppController*, std::string>&& appController) -> std::unique_ptr<UiManager> {
+    return std::make_unique<UiManager>(std::move(appController));
 }
 
 }

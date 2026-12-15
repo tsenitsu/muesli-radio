@@ -261,6 +261,10 @@ TEST_F(AudioEngineTest, openStream) {
         .WillOnce(testing::Return(false))
         .WillOnce(testing::Return(true));
 
+    // Only the stream that opened but didn't start is closed again
+    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), closeStream)
+        .Times(1);
+
     m_audioEngineMock.m_audioStreamParams = audio_stream_params::makeAudioStreamParams(44100, audio_format::AudioFormat::Float32,
         2048, 3, audio_stream_params::DeviceSelection { test_helpers::makeDeviceId(1), 2 }).value();
 
@@ -838,6 +842,37 @@ TEST_F(AudioEngineTest, streamChangeDisconnects) {
     // Its connection is free: the ring can connect to the new stream
     EXPECT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<void, std::string> {}));
     m_audioEngineMock.disconnect(ringAudioBuffer);
+}
+
+// Stopping closes the stream through the wrapper, which stops it first, and frees the rings connected to it
+TEST_F(AudioEngineTest, stopStream) {
+    allowDeviceCalls(m_audioEngineMock);
+    auto& wrapper { static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper) };
+
+    m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
+
+    constexpr auto BLOCK_LENGTH { audio_stream_params::BufferLength_t { 1024 } };
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, BLOCK_LENGTH, 44100), (std::expected<void, std::string> {}));
+
+    ring_audio_buffer::RingAudioBuffer<float> ringAudioBuffer { audio_device::ChannelCount_t { 4 }, BLOCK_LENGTH * 4 };
+    ASSERT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<void, std::string> {}));
+
+    // Once: the stop below finds nothing open
+    EXPECT_CALL(wrapper, closeStream).Times(1);
+    m_audioEngineMock.stopStream();
+
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<float>(2, BLOCK_LENGTH) };
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<float>(2, BLOCK_LENGTH) };
+    m_audioEngineMock.process(*inputBuffer, *outputBuffer);
+    expectRing(ringAudioBuffer, { 0.0f, 0.0f, 0.0f, 0.0f }, 0);
+
+    // Its connection is free: the ring can connect to the next stream
+    EXPECT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<void, std::string> {}));
+    m_audioEngineMock.disconnect(ringAudioBuffer);
+
+    EXPECT_CALL(wrapper, isStreamOpen).WillRepeatedly(testing::Return(false));
+    m_audioEngineMock.stopStream();
 }
 
 // The miniaudio wrapper hands what a loopback stream captures over as the output: it goes through the output strips, and

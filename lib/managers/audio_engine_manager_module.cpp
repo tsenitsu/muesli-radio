@@ -42,6 +42,9 @@ public:
                                    ae::audio_stream_params::BufferLength_t bufferLength,
                                    ae::audio_device::SampleRate_t sampleRate) -> ats::Result<std::expected<void, std::string>>;
 
+    // See AudioEngine::stopStream()
+    [[nodiscard]] auto stopStream() -> ats::Result<void>;
+
     // The backend events raised since the last call, e.g. a device that went away: see BackendEvents::contains(). Those
     // raised before a stream started are discarded once it starts. From any thread, without a task. For a single reader,
     // since reading clears them
