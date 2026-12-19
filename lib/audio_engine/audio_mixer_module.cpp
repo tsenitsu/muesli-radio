@@ -16,19 +16,23 @@ public:
      :  m_inputChannels {},
         m_outputChannels {} {
         std::ranges::generate_n(std::back_inserter(m_inputChannels), inputChannelCount, [] () { return makeMixerChannel<T>(); });
-
-        for (audio_device::ChannelCount_t channel { 0 }; channel < inputChannelCount; ++channel) {
-            m_inputChannels[channel]->name(std::format("Input channel {}", channel));
-        }
-
         std::ranges::generate_n(std::back_inserter(m_outputChannels), outputChannelCount, [] () { return makeMixerChannel<T>(); });
 
-        for (audio_device::ChannelCount_t channel { 0 }; channel < outputChannelCount; ++channel) {
-            m_outputChannels[channel]->name(std::format("Output channel {}", channel));
-        }
+        reset();
     }
 
     virtual ~AudioMixer() = default;
+
+    // Every channel back to how the constructor made it: its default name, unity gain, no routing and no effect
+    auto reset() -> void {
+        for (audio_device::ChannelCount_t channel { 0 }; channel < m_inputChannels.size(); ++channel) {
+            m_inputChannels[channel]->reset(std::format("Input channel {}", channel));
+        }
+
+        for (audio_device::ChannelCount_t channel { 0 }; channel < m_outputChannels.size(); ++channel) {
+            m_outputChannels[channel]->reset(std::format("Output channel {}", channel));
+        }
+    }
 
     auto inputName(std::string_view channelName, const audio_device::ChannelCount_t channel) -> void { if (not mixerChannelExists(channel, m_inputChannels)) { return; } m_inputChannels[channel]->name(channelName); }
     [[nodiscard]] auto inputName(const audio_device::ChannelCount_t channel) const -> std::string { return mixerChannelExists(channel, m_inputChannels)? m_inputChannels[channel]->name(): std::string { "" }; }
@@ -49,6 +53,13 @@ public:
     // outputRouting is stereo or none, never mono
     auto outputRouting(const ChannelRouting& routing, const audio_device::ChannelCount_t channel) -> void { if (not mixerChannelExists(channel, m_outputChannels) or routing.isMono()) { return; } m_outputChannels[channel]->routing(std::make_pair(ChannelRouting {}, routing)); }
     [[nodiscard]] auto outputRouting(const audio_device::ChannelCount_t channel) const -> ChannelRouting { return mixerChannelExists(channel, m_outputChannels)? m_outputChannels[channel]->routing().second : ChannelRouting {}; }
+
+    // See MixerChannel::insertEffect() and removeEffect()
+    [[nodiscard]] auto insertInputEffect(std::unique_ptr<AudioEffect<T>>&& effect, const audio_device::ChannelCount_t channel) -> std::expected<std::size_t, std::string> { if (not mixerChannelExists(channel, m_inputChannels)) { return std::unexpected { std::format("There is no input channel {}", channel) }; } return m_inputChannels[channel]->insertEffect(std::move(effect)); }
+    auto removeInputEffect(const std::size_t slot, const audio_device::ChannelCount_t channel) -> void { if (not mixerChannelExists(channel, m_inputChannels)) { return; } m_inputChannels[channel]->removeEffect(slot); }
+
+    [[nodiscard]] auto insertOutputEffect(std::unique_ptr<AudioEffect<T>>&& effect, const audio_device::ChannelCount_t channel) -> std::expected<std::size_t, std::string> { if (not mixerChannelExists(channel, m_outputChannels)) { return std::unexpected { std::format("There is no output channel {}", channel) }; } return m_outputChannels[channel]->insertEffect(std::move(effect)); }
+    auto removeOutputEffect(const std::size_t slot, const audio_device::ChannelCount_t channel) -> void { if (not mixerChannelExists(channel, m_outputChannels)) { return; } m_outputChannels[channel]->removeEffect(slot); }
 
     auto processInput(const audio_buffer::ReadOnlyAudioBufferView<T>& input, const audio_buffer::AudioBufferView<T>& processed, const audio_device::ChannelCount_t channel) {
         if (not mixerChannelExists(channel, m_inputChannels)) { return; } m_inputChannels[channel]->process(input, processed);

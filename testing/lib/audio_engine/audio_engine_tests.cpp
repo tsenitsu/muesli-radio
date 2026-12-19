@@ -27,9 +27,11 @@ public:
 
 class AudioEngineMock final: public AudioEngine {
 public:
-    // As makeAudioEngine() does, with a wrapper that raises its events in backendEvents too
+    // As makeAudioEngine() does: a mixer for the most channels a stream takes, and a wrapper that raises its events in
+    // backendEvents too
     explicit AudioEngineMock(audio_library_wrapper::BackendEvents& backendEvents)
-     :  AudioEngine { nullptr, std::make_unique<AudioLibraryWrapperMock>(nullptr, audio_driver::availableAudioDrivers[0], backendEvents), backendEvents } {}
+     :  AudioEngine { nullptr, std::make_unique<AudioLibraryWrapperMock>(nullptr, audio_driver::availableAudioDrivers[0], backendEvents), backendEvents,
+                      audio_mixer::makeAudioMixer<float>(AudioEngine::MAX_INPUT_CHANNELS, AudioEngine::MAX_OUTPUT_CHANNELS / 2).value() } {}
 
     using AudioEngine::getAudioDevice;
     using AudioEngine::isSampleRateAllowed;
@@ -51,6 +53,8 @@ public:
     using AudioEngine::m_firstOutputChannel;
     using AudioEngine::m_inputAudioStats;
     using AudioEngine::m_outputAudioStats;
+
+    using AudioEngine::MAX_OUTPUT_CONNECTIONS;
 };
 
 class AudioEngineTest: public testing::Test {
@@ -241,8 +245,9 @@ TEST_F(AudioEngineTest, startStream) {
         EXPECT_EQ(m_audioEngineMock.m_audioMixer->outputName(channel), outputChannelName);
     }
 
-    EXPECT_EQ(m_audioEngineMock.m_inputAudioStats.size(), inputChannels);
-    EXPECT_EQ(m_audioEngineMock.m_outputAudioStats.size(), outputChannels);
+    // The levels are made once, for every channel a stream can take
+    EXPECT_EQ(m_audioEngineMock.m_inputAudioStats.size(), AudioEngine::MAX_INPUT_CHANNELS);
+    EXPECT_EQ(m_audioEngineMock.m_outputAudioStats.size(), AudioEngine::MAX_OUTPUT_CHANNELS);
 
     // The engine's buffer: the input channels, then the output channels
     EXPECT_EQ(m_audioEngineMock.m_firstOutputChannel, inputChannels);
@@ -484,7 +489,7 @@ TEST_F(AudioEngineTest, process) {
 
     // A connected ring gets every block: the input channels, then the output channels
     ring_audio_buffer::RingAudioBuffer<float> ringAudioBuffer { audio_device::ChannelCount_t { 4 }, audio_stream_params::BufferLength_t { 16 } };
-    ASSERT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<void, std::string> {}));
+    ASSERT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<std::size_t, std::string> { 0 }));
 
     outputBuffer->clear();
     m_audioEngineMock.process(*inputBuffer, *outputBuffer);
@@ -526,7 +531,7 @@ TEST_F(AudioEngineTest, process) {
         EXPECT_NEAR(rawRingAudioBuffer[i], expectedRingAudioBuffer[i], std::numeric_limits<float>::epsilon()) << i;
     }
 
-    m_audioEngineMock.disconnect(ringAudioBuffer);
+    m_audioEngineMock.disconnect(0);
 }
 
 // Compares sample by sample and reports only the first difference, instead of thousands of failures
@@ -614,7 +619,7 @@ TEST_F(AudioEngineTest, recordsKnownSignal) {
         kBlockLength * audio_stream_params::BufferLength_t { kBlockCount }) };
     ASSERT_TRUE(ringAudioBufferResult.has_value()) << ringAudioBufferResult.error();
     const auto ringAudioBuffer { std::move(ringAudioBufferResult).value() };
-    ASSERT_EQ(m_audioEngineMock.connectOutput(*ringAudioBuffer, 0), (std::expected<void, std::string> {}));
+    ASSERT_EQ(m_audioEngineMock.connectOutput(*ringAudioBuffer, 0), (std::expected<std::size_t, std::string> { 0 }));
 
     const auto recordedBuffer { audio_buffer::makeAudioBuffer<float>(0, 0) };
 
@@ -668,7 +673,7 @@ TEST_F(AudioEngineTest, recordsKnownSignal) {
 
     // Stops the way AudioRecorderManager does: once the engine no longer writes to the ring, the final write records the
     // last block, and the files close
-    m_audioEngineMock.disconnect(*ringAudioBuffer);
+    m_audioEngineMock.disconnect(0);
     EXPECT_TRUE(audio_recorder::writeAudio(*ringAudioBuffer, inputRecorder.get(), outputRecorder.get(), inputChannelCount, *recordedBuffer));
 
     inputRecorder.reset();
@@ -731,8 +736,36 @@ TEST_F(AudioEngineTest, connectOutput) {
     EXPECT_EQ(m_audioEngineMock.connectOutput(stereoRing, 3), std::unexpected { std::string { "Ring channels are out of the stream's channels" } });
 
     // The output channels
-    EXPECT_EQ(m_audioEngineMock.connectOutput(stereoRing, 2), (std::expected<void, std::string> {}));
-    m_audioEngineMock.disconnect(stereoRing);
+    EXPECT_EQ(m_audioEngineMock.connectOutput(stereoRing, 2), (std::expected<std::size_t, std::string> { 0 }));
+    m_audioEngineMock.disconnect(0);
+}
+
+// A ring takes the first free connection, whose number disconnect() takes. Once every connection is taken, connecting fails
+// until one is freed
+TEST_F(AudioEngineTest, connectionsAreNumbered) {
+    allowDeviceCalls(m_audioEngineMock);
+
+    m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
+
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, 1024, 44100), (std::expected<void, std::string> {}));
+
+    std::vector<std::unique_ptr<ring_audio_buffer::RingAudioBuffer<float>>> rings {};
+
+    for (std::size_t connection { 0 }; connection < AudioEngineMock::MAX_OUTPUT_CONNECTIONS; ++connection) {
+        rings.push_back(ring_audio_buffer::makeRingAudioBuffer<float>(1, 16).value());
+        EXPECT_EQ(m_audioEngineMock.connectOutput(*rings.back(), 0), (std::expected<std::size_t, std::string> { connection }));
+    }
+
+    ring_audio_buffer::RingAudioBuffer<float> lastRing { audio_device::ChannelCount_t { 1 }, audio_stream_params::BufferLength_t { 16 } };
+    EXPECT_EQ(m_audioEngineMock.connectOutput(lastRing, 0), std::unexpected { std::string { "No free connection" } });
+
+    m_audioEngineMock.disconnect(1);
+    EXPECT_EQ(m_audioEngineMock.connectOutput(lastRing, 0), (std::expected<std::size_t, std::string> { 1 }));
+
+    for (std::size_t connection { 0 }; connection < AudioEngineMock::MAX_OUTPUT_CONNECTIONS; ++connection) {
+        m_audioEngineMock.disconnect(connection);
+    }
 }
 
 // Every connected ring gets whole blocks of its own channels, until it's disconnected
@@ -763,9 +796,10 @@ TEST_F(AudioEngineTest, connectedRingsGetTheirChannels) {
     ring_audio_buffer::RingAudioBuffer<float> outputChannels { audio_device::ChannelCount_t { 2 }, kBlockLength * 4 };
     ring_audio_buffer::RingAudioBuffer<float> secondInput { audio_device::ChannelCount_t { 1 }, kBlockLength * 4 };
 
-    ASSERT_EQ(m_audioEngineMock.connectOutput(everyChannel, 0), (std::expected<void, std::string> {}));
-    ASSERT_EQ(m_audioEngineMock.connectOutput(outputChannels, 2), (std::expected<void, std::string> {}));
-    ASSERT_EQ(m_audioEngineMock.connectOutput(secondInput, 1), (std::expected<void, std::string> {}));
+    // Numbered in the order they connect
+    ASSERT_EQ(m_audioEngineMock.connectOutput(everyChannel, 0), (std::expected<std::size_t, std::string> { 0 }));
+    ASSERT_EQ(m_audioEngineMock.connectOutput(outputChannels, 2), (std::expected<std::size_t, std::string> { 1 }));
+    ASSERT_EQ(m_audioEngineMock.connectOutput(secondInput, 1), (std::expected<std::size_t, std::string> { 2 }));
 
     const auto runBlock { [this, &inputBuffer, &outputBuffer] () {
         // The device layer clears the output before every callback
@@ -776,16 +810,16 @@ TEST_F(AudioEngineTest, connectedRingsGetTheirChannels) {
     runBlock();
     runBlock();
 
-    // Gets nothing from the next block
-    m_audioEngineMock.disconnect(outputChannels);
+    // outputChannels gets nothing from the next block
+    m_audioEngineMock.disconnect(1);
     runBlock();
 
     expectRing(everyChannel, { 1.0f, 2.0f, 0.5f, 0.5f }, 3 * kBlockLength);
     expectRing(outputChannels, { 0.5f, 0.5f }, 2 * kBlockLength);
     expectRing(secondInput, { 2.0f }, 3 * kBlockLength);
 
-    m_audioEngineMock.disconnect(everyChannel);
-    m_audioEngineMock.disconnect(secondInput);
+    m_audioEngineMock.disconnect(0);
+    m_audioEngineMock.disconnect(2);
 }
 
 // An input routing past the input channels doesn't reach the output channels, which follow them in the engine's buffer
@@ -829,7 +863,7 @@ TEST_F(AudioEngineTest, streamChangeDisconnects) {
     ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, kBlockLength, 44100), (std::expected<void, std::string> {}));
 
     ring_audio_buffer::RingAudioBuffer<float> ringAudioBuffer { audio_device::ChannelCount_t { 4 }, kBlockLength * 4 };
-    ASSERT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<void, std::string> {}));
+    ASSERT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<std::size_t, std::string> { 0 }));
 
     ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, kBlockLength, 44100), (std::expected<void, std::string> {}));
 
@@ -840,8 +874,8 @@ TEST_F(AudioEngineTest, streamChangeDisconnects) {
     expectRing(ringAudioBuffer, { 0.0f, 0.0f, 0.0f, 0.0f }, 0);
 
     // Its connection is free: the ring can connect to the new stream
-    EXPECT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<void, std::string> {}));
-    m_audioEngineMock.disconnect(ringAudioBuffer);
+    EXPECT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<std::size_t, std::string> { 0 }));
+    m_audioEngineMock.disconnect(0);
 }
 
 // Stopping closes the stream through the wrapper, which stops it first, and frees the rings connected to it
@@ -856,7 +890,7 @@ TEST_F(AudioEngineTest, stopStream) {
     ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, BLOCK_LENGTH, 44100), (std::expected<void, std::string> {}));
 
     ring_audio_buffer::RingAudioBuffer<float> ringAudioBuffer { audio_device::ChannelCount_t { 4 }, BLOCK_LENGTH * 4 };
-    ASSERT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<void, std::string> {}));
+    ASSERT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<std::size_t, std::string> { 0 }));
 
     // Once: the stop below finds nothing open
     EXPECT_CALL(wrapper, closeStream).Times(1);
@@ -868,8 +902,8 @@ TEST_F(AudioEngineTest, stopStream) {
     expectRing(ringAudioBuffer, { 0.0f, 0.0f, 0.0f, 0.0f }, 0);
 
     // Its connection is free: the ring can connect to the next stream
-    EXPECT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<void, std::string> {}));
-    m_audioEngineMock.disconnect(ringAudioBuffer);
+    EXPECT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<std::size_t, std::string> { 0 }));
+    m_audioEngineMock.disconnect(0);
 
     EXPECT_CALL(wrapper, isStreamOpen).WillRepeatedly(testing::Return(false));
     m_audioEngineMock.stopStream();
@@ -890,7 +924,7 @@ TEST_F(AudioEngineTest, loopbackCaptureGoesThroughOutputStrips) {
     mixer->outputGain(0.5f, 0);
 
     ring_audio_buffer::RingAudioBuffer<float> ringAudioBuffer { audio_device::ChannelCount_t { 2 }, kBlockLength };
-    ASSERT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<void, std::string> {}));
+    ASSERT_EQ(m_audioEngineMock.connectOutput(ringAudioBuffer, 0), (std::expected<std::size_t, std::string> { 0 }));
 
     const auto inputBuffer { audio_buffer::makeAudioBuffer<float>(0, 0) };
     const auto captureBuffer { audio_buffer::makeAudioBuffer<float>(2, kBlockLength) };
@@ -903,5 +937,175 @@ TEST_F(AudioEngineTest, loopbackCaptureGoesThroughOutputStrips) {
     EXPECT_TRUE(std::ranges::all_of(captureBuffer->view(1).m_leftMono, [] (const float sample) { return sample == -0.5f; }));
     expectRing(ringAudioBuffer, { 0.5f, -0.5f }, kBlockLength);
 
-    m_audioEngineMock.disconnect(ringAudioBuffer);
+    m_audioEngineMock.disconnect(0);
+}
+
+// Scales every sample: what an effect hands on shows its work
+class ScaleEffect final : public audio_mixer::AudioEffect<float> {
+public:
+    explicit ScaleEffect(const float factor)
+     :  m_factor { factor } {}
+
+    auto process(const audio_buffer::AudioBufferView<float>& audio) -> void override {
+        std::ranges::transform(audio.m_leftMono, std::ranges::begin(audio.m_leftMono), [this] (const float sample) { return sample * m_factor; });
+        std::ranges::transform(audio.m_right, std::ranges::begin(audio.m_right), [this] (const float sample) { return sample * m_factor; });
+    }
+
+private:
+    float m_factor;
+};
+
+// The mixer is made once: a new stream keeps it, and starts its channels over
+TEST_F(AudioEngineTest, mixerOutlivesStreams) {
+    allowDeviceCalls(m_audioEngineMock);
+
+    m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
+
+    const auto* const mixer { m_audioEngineMock.audioMixer().get() };
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, 1024, 44100), (std::expected<void, std::string> {}));
+    EXPECT_EQ(m_audioEngineMock.audioMixer().get(), mixer);
+
+    m_audioEngineMock.audioMixer()->inputName("Mic", 0);
+    m_audioEngineMock.audioMixer()->inputGain(0.5f, 0);
+    ASSERT_TRUE(m_audioEngineMock.audioMixer()->insertInputEffect(std::make_unique<ScaleEffect>(2.0f), 0).has_value());
+
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, 2048, 48000), (std::expected<void, std::string> {}));
+
+    EXPECT_EQ(m_audioEngineMock.audioMixer().get(), mixer);
+    EXPECT_EQ(m_audioEngineMock.audioMixer()->inputName(0), "Input channel 0");
+    EXPECT_FLOAT_EQ(m_audioEngineMock.audioMixer()->inputGain(0), 1.0f);
+    // Its effect is gone: slot 0 is free again
+    EXPECT_EQ(m_audioEngineMock.audioMixer()->insertInputEffect(std::make_unique<ScaleEffect>(2.0f), 0), (std::expected<std::size_t, std::string> { 0 }));
+}
+
+// A device with more channels than a stream takes of its type is left out. One that takes any number of them, as
+// miniaudio's null device, gives as many as a stream takes
+TEST_F(AudioEngineTest, leavesOutDevicesWithMoreChannels) {
+    allowDeviceCalls(m_audioEngineMock);
+
+    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), probeDevices)
+        .WillRepeatedly([] () -> std::expected<std::vector<std::unique_ptr<const audio_device::AudioDevice>>, std::string> {
+            std::vector<std::unique_ptr<const audio_device::AudioDevice>> devices {};
+
+            for (const auto& [id, name, type, channels] : { std::tuple { 1, "wide input", audio_device::AudioDeviceType::Input, AudioEngine::MAX_INPUT_CHANNELS + 1 },
+                                                            std::tuple { 2, "input", audio_device::AudioDeviceType::Input, AudioEngine::MAX_INPUT_CHANNELS },
+                                                            std::tuple { 3, "any input", audio_device::AudioDeviceType::Input, audio_device::ANY_CHANNEL_COUNT },
+                                                            std::tuple { 4, "wide output", audio_device::AudioDeviceType::Output, AudioEngine::MAX_OUTPUT_CHANNELS + 1 },
+                                                            std::tuple { 5, "output", audio_device::AudioDeviceType::Output, AudioEngine::MAX_OUTPUT_CHANNELS } }) {
+                devices.push_back(audio_device::makeAudioDevice(test_helpers::makeDeviceId(id), name, false, type,
+                    std::vector { audio_device::NativeDataFormat { 0, audio_format::AudioFormat::Float32, 1, channels, 44100, 44100 } }).value());
+            }
+
+            return devices;
+        });
+
+    EXPECT_EQ(m_audioEngineMock.inputAudioDeviceSummaryList(), (std::vector { audio_device::AudioDeviceSummary { "input", AudioEngine::MAX_INPUT_CHANNELS },
+                                                                              audio_device::AudioDeviceSummary { "any input", AudioEngine::MAX_INPUT_CHANNELS } }));
+    EXPECT_EQ(m_audioEngineMock.outputAudioDeviceSummaryList(), (std::vector { audio_device::AudioDeviceSummary { "output", AudioEngine::MAX_OUTPUT_CHANNELS } }));
+
+    EXPECT_FALSE(m_audioEngineMock.startStream("wide input", "output", std::nullopt, 1024, 44100).has_value());
+    EXPECT_FALSE(m_audioEngineMock.startStream("input", "wide output", std::nullopt, 1024, 44100).has_value());
+    ASSERT_EQ(m_audioEngineMock.startStream("any input", "output", std::nullopt, 1024, 44100), (std::expected<void, std::string> {}));
+
+    const auto audioStreamParams { m_audioEngineMock.audioStreamParams() };
+    ASSERT_TRUE(audioStreamParams.has_value()) << audioStreamParams.error();
+    EXPECT_EQ(audioStreamParams.value()->inputChannelCount(), AudioEngine::MAX_INPUT_CHANNELS);
+    EXPECT_EQ(audioStreamParams.value()->outputChannelCount(), AudioEngine::MAX_OUTPUT_CHANNELS);
+}
+
+// The levels fill as many as the caller's span holds, one for each channel a stream can take
+TEST_F(AudioEngineTest, levelsFillTheirSpan) {
+    m_audioEngineMock.m_inputAudioStats[0]->max(0.5f);
+    m_audioEngineMock.m_inputAudioStats[1]->max(0.25f);
+    m_audioEngineMock.m_outputAudioStats[0]->max(0.75f);
+
+    std::array fewer { -1.0f };
+    m_audioEngineMock.inputLevels(fewer);
+    EXPECT_FLOAT_EQ(fewer[0], 0.5f);
+
+    std::vector<float> more(AudioEngine::MAX_INPUT_CHANNELS + 1, -1.0f);
+    m_audioEngineMock.inputLevels(more);
+    EXPECT_FLOAT_EQ(more[0], 0.5f);
+    EXPECT_FLOAT_EQ(more[1], 0.25f);
+    EXPECT_FLOAT_EQ(more[AudioEngine::MAX_INPUT_CHANNELS - 1], 0.0f);
+    // Past the last channel a stream can take: untouched
+    EXPECT_FLOAT_EQ(more.back(), -1.0f);
+
+    std::vector<float> outputLevels(AudioEngine::MAX_OUTPUT_CHANNELS + 1, -1.0f);
+    m_audioEngineMock.outputLevels(outputLevels);
+    EXPECT_FLOAT_EQ(outputLevels[0], 0.75f);
+    EXPECT_FLOAT_EQ(outputLevels.back(), -1.0f);
+}
+
+// A stream starts the levels over
+TEST_F(AudioEngineTest, levelsStartOverWithEachStream) {
+    allowDeviceCalls(m_audioEngineMock);
+
+    m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
+
+    m_audioEngineMock.m_inputAudioStats.front()->max(0.5f);
+    m_audioEngineMock.m_outputAudioStats.back()->max(0.25f);
+
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, 1024, 44100), (std::expected<void, std::string> {}));
+
+    std::vector<float> inputLevels(AudioEngine::MAX_INPUT_CHANNELS, -1.0f);
+    std::vector<float> outputLevels(AudioEngine::MAX_OUTPUT_CHANNELS, -1.0f);
+    m_audioEngineMock.inputLevels(inputLevels);
+    m_audioEngineMock.outputLevels(outputLevels);
+
+    EXPECT_TRUE(std::ranges::all_of(inputLevels, [] (const float level) { return level == 0.0f; }));
+    EXPECT_TRUE(std::ranges::all_of(outputLevels, [] (const float level) { return level == 0.0f; }));
+}
+
+// A device buffer with more channels than there are levels fills the levels there are, and goes no further
+TEST_F(AudioEngineTest, levelsStopAtTheLastOne) {
+    allowDeviceCalls(m_audioEngineMock);
+
+    m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
+
+    constexpr auto BLOCK_LENGTH { audio_stream_params::BufferLength_t { 1024 } };
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, BLOCK_LENGTH, 44100), (std::expected<void, std::string> {}));
+
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<float>(AudioEngine::MAX_INPUT_CHANNELS + 8, BLOCK_LENGTH) };
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<float>(2, BLOCK_LENGTH) };
+    std::ranges::fill(inputBuffer->view(AudioEngine::MAX_INPUT_CHANNELS - 1).m_leftMono, 0.5f);
+    std::ranges::fill(inputBuffer->view(AudioEngine::MAX_INPUT_CHANNELS).m_leftMono, 0.25f);
+
+    m_audioEngineMock.process(*inputBuffer, *outputBuffer);
+
+    std::vector<float> levels(AudioEngine::MAX_INPUT_CHANNELS, -1.0f);
+    m_audioEngineMock.inputLevels(levels);
+    EXPECT_FLOAT_EQ(levels.back(), 0.5f);
+}
+
+// Any input strip can take any input channel, a spare one past the device's channels too, with its effects
+TEST_F(AudioEngineTest, spareStripMixes) {
+    allowDeviceCalls(m_audioEngineMock);
+
+    m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
+
+    constexpr auto BLOCK_LENGTH { audio_stream_params::BufferLength_t { 1024 } };
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, BLOCK_LENGTH, 44100), (std::expected<void, std::string> {}));
+
+    // The device has 2 input channels: strip 5 takes channel 0 into output channels 0/1, doubled by its effect
+    constexpr auto SPARE_STRIP { audio_device::ChannelCount_t { 5 } };
+    const audio_mixer::ChannelRouting outputPair { audio_mixer::Routing_t { 0 }, audio_mixer::Routing_t { 1 } };
+    const auto& mixer { m_audioEngineMock.audioMixer() };
+
+    mixer->inputRouting(std::make_pair(audio_mixer::ChannelRouting { audio_mixer::Routing_t { 0 } }, outputPair), SPARE_STRIP);
+    mixer->outputRouting(outputPair, 0);
+    ASSERT_TRUE(mixer->insertInputEffect(std::make_unique<ScaleEffect>(2.0f), SPARE_STRIP).has_value());
+
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<float>(2, BLOCK_LENGTH) };
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<float>(2, BLOCK_LENGTH) };
+    std::ranges::fill(inputBuffer->view(0).m_leftMono, 0.25f);
+
+    m_audioEngineMock.process(*inputBuffer, *outputBuffer);
+
+    EXPECT_TRUE(std::ranges::all_of(outputBuffer->view(0).m_leftMono, [] (const float sample) { return sample == 0.5f; }));
+    EXPECT_TRUE(std::ranges::all_of(outputBuffer->view(1).m_leftMono, [] (const float sample) { return sample == 0.5f; }));
 }

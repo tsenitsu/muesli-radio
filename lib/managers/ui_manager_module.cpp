@@ -33,7 +33,7 @@ private:
     // Every POLL_INTERVAL, the controller reacts to the managers' events, and the window shows what it did
     auto setupEventPolling() -> void;
 
-    // The rows and meters of the open devices, from scratch: a stream that opens comes with a new mixer, with nothing routed
+    // The rows and meters of the open devices, from scratch: a stream that opens starts the mixer's strips over, with nothing routed
     auto showDevices() -> void;
     // Removes them once the devices closed by themselves. The selections stay, to open the devices again
     auto hideDevices() -> void;

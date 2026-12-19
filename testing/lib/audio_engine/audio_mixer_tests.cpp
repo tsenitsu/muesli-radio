@@ -3,6 +3,7 @@
 import std;
 
 import channel_routing;
+import audio_channel;
 import audio_mixer;
 import audio_device;
 import audio_buffer;
@@ -261,4 +262,135 @@ TEST_F(AudioMixerTest, mix) {
     outputBuffer->writeToRawBuffer(outputSamples.data(), 2, 5, false);
 
     EXPECT_EQ(outputSamples, (std::array { 4, 6, 8, 10, 12, 0, 0, 0, 0, 0 }));
+}
+
+namespace {
+
+// sample * factor + offset, on every sample: two of them in a row show their order, as x * 3 + 1 isn't (x + 1) * 3
+template <typename T>
+class TestEffect final : public audio_mixer::AudioEffect<T> {
+public:
+    TestEffect(const T factor, const T offset)
+     :  m_factor { factor },
+        m_offset { offset } {}
+
+    auto process(const audio_buffer::AudioBufferView<T>& audio) -> void override {
+        for (auto& sample : audio.m_leftMono) {
+            sample = sample * m_factor + m_offset;
+        }
+
+        for (auto& sample : audio.m_right) {
+            sample = sample * m_factor + m_offset;
+        }
+    }
+
+private:
+    T m_factor;
+    T m_offset;
+};
+
+auto makeTestEffect(const int factor, const int offset) -> std::unique_ptr<audio_mixer::AudioEffect<int>> {
+    return std::make_unique<TestEffect<int>>(factor, offset);
+}
+
+}
+
+// The effects run in slot order on what the gain gave. An effect takes the first free slot, and one removed no longer runs
+TEST_F(AudioMixerTest, inputEffects) {
+    std::array inputSamples { 1, 2, 3, 4 };
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<int>(1, 4) };
+    inputBuffer->copyFromRawBuffer(inputSamples.data(), 1, 4, false);
+    const auto processedBuffer { audio_buffer::makeAudioBuffer<int>(1, 4) };
+
+    const auto runStrip { [this, &inputBuffer, &processedBuffer] () {
+        m_audioMixerMock.processInput(inputBuffer->view(0), processedBuffer->view(0), 0);
+
+        std::array<int, 4> processedSamples {};
+        processedBuffer->writeToRawBuffer(processedSamples.data(), 1, 4, false);
+        return processedSamples;
+    } };
+
+    m_audioMixerMock.inputGain(2, 0);
+    ASSERT_EQ(m_audioMixerMock.insertInputEffect(makeTestEffect(3, 0), 0), (std::expected<std::size_t, std::string> { 0 }));
+    ASSERT_EQ(m_audioMixerMock.insertInputEffect(makeTestEffect(1, 1), 0), (std::expected<std::size_t, std::string> { 1 }));
+
+    // x * 2 * 3 + 1
+    EXPECT_EQ(runStrip(), (std::array { 7, 13, 19, 25 }));
+
+    m_audioMixerMock.removeInputEffect(0, 0);
+
+    // x * 2 + 1
+    EXPECT_EQ(runStrip(), (std::array { 3, 5, 7, 9 }));
+
+    // Slot 0 is the first free one again: its effect runs first
+    ASSERT_EQ(m_audioMixerMock.insertInputEffect(makeTestEffect(3, 0), 0), (std::expected<std::size_t, std::string> { 0 }));
+    EXPECT_EQ(runStrip(), (std::array { 7, 13, 19, 25 }));
+}
+
+// Output channels run their effects too, on both sides, in place as the engine processes them
+TEST_F(AudioMixerTest, outputEffects) {
+    std::array samples { 1, 2, 3, 4, 5, 6, 7, 8 };
+    const auto buffer { audio_buffer::makeAudioBuffer<int>(2, 4) };
+    buffer->copyFromRawBuffer(samples.data(), 2, 4, false);
+
+    m_audioMixerMock.outputGain(2, 0);
+    ASSERT_EQ(m_audioMixerMock.insertOutputEffect(makeTestEffect(1, 1), 0), (std::expected<std::size_t, std::string> { 0 }));
+
+    m_audioMixerMock.processOutput(buffer->view(0, 1), buffer->view(0, 1), 0);
+    buffer->writeToRawBuffer(samples.data(), 2, 4, false);
+
+    // x * 2 + 1
+    EXPECT_EQ(samples, (std::array { 3, 5, 7, 9, 11, 13, 15, 17 }));
+}
+
+// An effect goes into the first free slot of a channel that exists: otherwise the caller keeps it
+TEST_F(AudioMixerTest, insertEffectFailures) {
+    auto effect { makeTestEffect(1, 0) };
+
+    // std::move() only offers the effect: a failed insert leaves it where it was
+    EXPECT_EQ(m_audioMixerMock.insertInputEffect(std::move(effect), 5), std::unexpected { std::string { "There is no input channel 5" } });
+    EXPECT_EQ(m_audioMixerMock.insertOutputEffect(std::move(effect), 3), std::unexpected { std::string { "There is no output channel 3" } });
+    EXPECT_NE(effect, nullptr);
+
+    EXPECT_EQ(m_audioMixerMock.insertInputEffect(nullptr, 0), std::unexpected { std::string { "No effect to insert" } });
+
+    for (std::size_t slot { 0 }; slot < audio_mixer::MAX_EFFECTS; ++slot) {
+        ASSERT_EQ(m_audioMixerMock.insertInputEffect(makeTestEffect(1, 0), 0), (std::expected<std::size_t, std::string> { slot }));
+    }
+
+    EXPECT_EQ(m_audioMixerMock.insertInputEffect(std::move(effect), 0), std::unexpected { std::string { "Every effect slot is taken" } });
+    EXPECT_NE(effect, nullptr);
+
+    // Nothing to remove from a slot or a channel that doesn't exist
+    m_audioMixerMock.removeInputEffect(audio_mixer::MAX_EFFECTS, 0);
+    m_audioMixerMock.removeInputEffect(0, 5);
+}
+
+// reset() puts every channel back to how the constructor made it, its effects removed
+TEST_F(AudioMixerTest, reset) {
+    const audio_mixer::ChannelRouting mono { audio_mixer::Routing_t { 0 } };
+    const audio_mixer::ChannelRouting stereo { audio_mixer::Routing_t { 0 }, audio_mixer::Routing_t { 1 } };
+
+    m_audioMixerMock.inputName("Mic", 0);
+    m_audioMixerMock.inputGain(3, 0);
+    m_audioMixerMock.inputRouting(std::make_pair(mono, stereo), 0);
+    ASSERT_TRUE(m_audioMixerMock.insertInputEffect(makeTestEffect(1, 0), 0).has_value());
+
+    m_audioMixerMock.outputName("Program", 2);
+    m_audioMixerMock.outputGain(4, 2);
+    m_audioMixerMock.outputRouting(stereo, 2);
+    ASSERT_TRUE(m_audioMixerMock.insertOutputEffect(makeTestEffect(1, 0), 2).has_value());
+
+    m_audioMixerMock.reset();
+
+    EXPECT_EQ(m_audioMixerMock.inputName(0), "Input channel 0");
+    EXPECT_EQ(m_audioMixerMock.inputGain(0), 1);
+    EXPECT_EQ(m_audioMixerMock.inputRouting(0), (std::make_pair(audio_mixer::ChannelRouting {}, audio_mixer::ChannelRouting {})));
+    // No effect left: slot 0 is free again
+    EXPECT_EQ(m_audioMixerMock.insertInputEffect(makeTestEffect(1, 0), 0), (std::expected<std::size_t, std::string> { 0 }));
+
+    EXPECT_EQ(m_audioMixerMock.outputName(2), "Output channel 2");
+    EXPECT_EQ(m_audioMixerMock.outputGain(2), 1);
+    EXPECT_EQ(m_audioMixerMock.outputRouting(2), audio_mixer::ChannelRouting {});
+    EXPECT_EQ(m_audioMixerMock.insertOutputEffect(makeTestEffect(1, 0), 2), (std::expected<std::size_t, std::string> { 0 }));
 }

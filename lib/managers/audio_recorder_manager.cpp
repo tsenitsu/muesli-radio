@@ -53,6 +53,7 @@ AudioRecorderManager::AudioRecorderManager(ats::AsyncTaskScheduler& scheduler, c
   : TaskManager { scheduler, threadId },
     m_audioEngineManager { audioEngineManager },
     m_ringAudioBuffer { nullptr },
+    m_connection { 0 },
     m_inputRecorder { nullptr },
     m_outputRecorder { nullptr },
     m_firstOutputChannel { 0 },
@@ -116,10 +117,13 @@ auto AudioRecorderManager::beginRecording(const ae::audio_format::AudioFormat fo
 
     auto ringAudioBuffer { std::move(ringAudioBufferResult).value() };
 
-    if (auto connectResult { m_audioEngineManager.connectOutput(*ringAudioBuffer, 0).get() }; not connectResult.has_value()) {
-        return std::unexpected { std::move(connectResult).error() };
+    auto connection { m_audioEngineManager.connectOutput(*ringAudioBuffer, 0).get() };
+
+    if (not connection.has_value()) {
+        return std::unexpected { std::move(connection).error() };
     }
 
+    m_connection = connection.value();
     m_ringAudioBuffer = std::move(ringAudioBuffer);
     m_inputRecorder = std::move(inputRecorder);
     m_outputRecorder = std::move(outputRecorder);
@@ -148,7 +152,7 @@ auto AudioRecorderManager::endRecording() -> void {
 
     // Once the engine no longer writes to the ring, what it holds is written a last time, here: the write task runs on this
     // thread too, so it can't be waited for. It ends on its next round, without touching the recording again
-    m_audioEngineManager.disconnect(*m_ringAudioBuffer).get();
+    m_audioEngineManager.disconnect(m_connection).get();
     ++m_recordingId;
 
     const auto audioBuffer { ae::audio_buffer::makeAudioBuffer<float>(0, 0) };
@@ -179,8 +183,15 @@ auto AudioRecorderManager::makeInputRecorder(const ae::audio_device::ChannelCoun
     // Every name task is enqueued before the first one is waited for: the engine's thread runs them back to back
     std::vector<ats::Result<std::string>> fileNameResults {};
 
-    for (ae::audio_device::ChannelCount_t channel { 0 }; channel < channelCount; ++channel) {
-        routingList.push_back(m_audioEngineManager.inputChannelRouting(channel).first);
+    // Every strip, as any of them can take any input channel. Only a routed one gets a file, so only those names must differ
+    for (ae::audio_device::ChannelCount_t channel { 0 }; channel < ae::AudioEngine::MAX_INPUT_CHANNELS; ++channel) {
+        const auto routing { m_audioEngineManager.inputChannelRouting(channel).first };
+
+        if (not routing.isMono() and not routing.isStereo()) {
+            continue;
+        }
+
+        routingList.push_back(routing);
         fileNameResults.push_back(m_audioEngineManager.inputChannelName(channel));
     }
 

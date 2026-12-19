@@ -51,7 +51,8 @@ private:
     [[nodiscard]] auto beginRecording(ae::audio_format::AudioFormat format, const std::filesystem::path& path) -> std::expected<void, std::string>;
                   auto endRecording() -> void;
 
-    // Returns a null recorder when no input channel is routed
+    // A file for each input strip routed among the channelCount input channels, a spare strip past them too, as any strip
+    // can take any input channel. Returns a null recorder when no strip is
     [[nodiscard]] auto makeInputRecorder(ae::audio_device::ChannelCount_t channelCount,
                                          ae::audio_device::SampleRate_t sampleRate,
                                          ae::audio_format::AudioFormat format,
@@ -72,6 +73,8 @@ private:
 
     AudioEngineManager& m_audioEngineManager;
     std::unique_ptr<ae::ring_audio_buffer::RingAudioBuffer<float>> m_ringAudioBuffer;
+    // The ring's connection to the engine, while there is a ring
+    std::size_t m_connection;
     std::unique_ptr<ae::audio_recorder::AudioRecorder> m_inputRecorder;
     std::unique_ptr<ae::audio_recorder::AudioRecorder> m_outputRecorder;
     // Where the output channels start among the ring's channels

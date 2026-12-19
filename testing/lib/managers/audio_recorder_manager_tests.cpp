@@ -55,7 +55,8 @@ auto hasEvent(const event_flags::Events events, const RecordingEvent event) -> b
 }
 
 // The managers on a running stream from miniaudio's null input device, which needs no audio device or server. It runs in
-// real time, with 254 channels: the stream takes no output, so that the engine and the recordings have half as many
+// real time, with the most channels a stream takes: the stream takes no output, so that the engine and the recordings have
+// half as many
 class AudioRecorderManagerTest : public testing::Test {
 protected:
     auto SetUp() -> void override {
@@ -119,6 +120,17 @@ protected:
 TEST_F(AudioRecorderManagerTest, refusesToRecordWhenNothingIsRouted) {
     EXPECT_FALSE(startRecording(m_directory.path()).has_value());
     EXPECT_FALSE(std::filesystem::exists(m_directory.path() / kInputFile));
+}
+
+// Only a routed strip gets a file: one with no routing may share its name
+TEST_F(AudioRecorderManagerTest, unroutedStripsMayShareAName) {
+    routeInputChannel();
+    m_audioEngineManager->inputChannelName("Input channel 0", 1).get();
+
+    ASSERT_TRUE(startRecording(m_directory.path()).has_value());
+    m_audioRecorderManager->stopRecording().get();
+
+    EXPECT_TRUE(std::filesystem::exists(m_directory.path() / kInputFile));
 }
 
 TEST_F(AudioRecorderManagerTest, stoppingClosesTheFiles) {
@@ -187,7 +199,7 @@ TEST_F(AudioRecorderManagerTest, framesDroppedTellsThatTheRingDroppedAudio) {
     ASSERT_TRUE(startRecording(m_directory.path()).has_value());
     blockRecorderThread(block);
 
-    // The write after the block goes through the whole ring, which takes time with 254 channels
+    // The write after the block goes through the whole ring, which takes a while
     const auto events { waitForEvent(RecordingEvent::FramesDropped, block + std::chrono::seconds { 30 }) };
     EXPECT_TRUE(hasEvent(events, RecordingEvent::FramesDropped));
     EXPECT_FALSE(hasEvent(events, RecordingEvent::WriteFailed));

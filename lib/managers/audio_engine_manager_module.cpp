@@ -56,8 +56,8 @@ public:
     // See AudioEngine::connectOutput() and AudioEngine::disconnect(). Keep ringAudioBuffer alive until the call's result is
     // ready and, once the ring is connected, until that of disconnect() is: the audio callback may write to it until then
     [[nodiscard]] auto connectOutput(ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer,
-                                     ae::audio_device::ChannelCount_t firstChannel) -> ats::Result<std::expected<void, std::string>>;
-    [[nodiscard]] auto disconnect(const ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer) -> ats::Result<void>;
+                                     ae::audio_device::ChannelCount_t firstChannel) -> ats::Result<std::expected<std::size_t, std::string>>;
+    [[nodiscard]] auto disconnect(std::size_t connection) -> ats::Result<void>;
 
     [[nodiscard]] auto inputChannelName(std::string channelName, ae::audio_device::ChannelCount_t channelCount) -> ats::Result<void>;
     [[nodiscard]] auto inputChannelName(ae::audio_device::ChannelCount_t channelCount) -> ats::Result<std::string>;
@@ -65,8 +65,8 @@ public:
     [[nodiscard]] auto outputChannelName(std::string channelName, ae::audio_device::ChannelCount_t channelCount) -> ats::Result<void>;
     [[nodiscard]] auto outputChannelName(ae::audio_device::ChannelCount_t channelCount) -> ats::Result<std::string>;
 
-    // The hot path, down to outputLevels(): atomics, read and written on the caller's thread. Not while startStream() runs,
-    // as it replaces the mixer and the stats the levels come from
+    // The hot path, down to outputLevels(): atomics, read and written on the caller's thread, while a stream changes too:
+    // the mixer and the stats the levels come from are made once, and a stream change only starts them over
                   auto inputChannelGain(float gain, ae::audio_device::ChannelCount_t channelCount) const -> void;
     [[nodiscard]] auto inputChannelGain(ae::audio_device::ChannelCount_t channelCount) const -> float;
 

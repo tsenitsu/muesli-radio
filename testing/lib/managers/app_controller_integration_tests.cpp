@@ -22,7 +22,7 @@ TEST(AppController, failedOpenKeepsRunningDevices) {
     ASSERT_TRUE(inputDevices.has_value()) << inputDevices.error();
     ASSERT_FALSE(inputDevices->empty());
 
-    StreamSettings streamSettings {};
+    AudioStreamSettings streamSettings {};
     streamSettings.m_inputDeviceName = inputDevices->front().m_deviceName;
     streamSettings.m_bufferLength = 1024;
     streamSettings.m_sampleRate = 48000;

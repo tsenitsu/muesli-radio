@@ -17,12 +17,25 @@ auto makeDriverLibraryWrapper(const audio_library_wrapper::LogCallback& logCallb
     return audio_library_wrapper::makeAudioLibraryWrapper<audio_library_wrapper::MiniaudioLibraryWrapper>(logCallback, audioDriver, backendEvents);
 }
 
+// The most channels a stream takes from a device of deviceType. Loopback captures come from output devices
+auto maxChannels(const audio_device::AudioDeviceType deviceType) -> audio_device::ChannelCount_t {
+    return deviceType == audio_device::AudioDeviceType::Input ? AudioEngine::MAX_INPUT_CHANNELS : AudioEngine::MAX_OUTPUT_CHANNELS;
+}
+
+// The channels a stream takes from device: all of them. A device that takes any number of them gives as many as a stream
+// takes of its type
+auto deviceChannels(const audio_device::AudioDevice& device) -> audio_device::ChannelCount_t {
+    const auto channels { device.m_nativeDataFormats[0].m_maxChannels };
+    return channels == audio_device::ANY_CHANNEL_COUNT ? maxChannels(device.m_type) : channels;
+}
+
 }
 
 AudioEngine::AudioEngine(const audio_library_wrapper::LogCallback& logCallback,
                          std::unique_ptr<audio_library_wrapper::AudioLibraryWrapper> audioLibraryWrapper,
-                         audio_library_wrapper::BackendEvents& backendEvents)
- :  m_audioMixer { nullptr },
+                         audio_library_wrapper::BackendEvents& backendEvents,
+                         std::unique_ptr<audio_mixer::AudioMixer<float>> audioMixer)
+ :  m_audioMixer { std::move(audioMixer) },
     m_audioDevices { std::vector<std::unique_ptr<const audio_device::AudioDevice>> {} },
     m_audioStreamParams { nullptr },
     m_processedInputBuffer { nullptr },
@@ -36,7 +49,10 @@ AudioEngine::AudioEngine(const audio_library_wrapper::LogCallback& logCallback,
     } },
     m_outputConnections { MAX_OUTPUT_CONNECTIONS },
     m_backendEvents { backendEvents },
-    m_audioLibraryWrapper { std::move(audioLibraryWrapper) } {}
+    m_audioLibraryWrapper { std::move(audioLibraryWrapper) } {
+    std::ranges::generate_n(std::back_inserter(m_inputAudioStats), MAX_INPUT_CHANNELS, [] () { return audio_buffer::makeAudioStats<float>(); });
+    std::ranges::generate_n(std::back_inserter(m_outputAudioStats), MAX_OUTPUT_CHANNELS, [] () { return audio_buffer::makeAudioStats<float>(); });
+}
 
 auto AudioEngine::audioDriver(const audio_driver::AudioDriver newAudioDriver) -> std::expected<void, std::string> {
     auto audioLibraryWrapper { makeDriverLibraryWrapper(m_logCallback, newAudioDriver, m_backendEvents) };
@@ -58,6 +74,9 @@ auto AudioEngine::probeDevices() -> std::expected<void, std::string> {
     if (not audioDevicesResult.has_value()) {
         return std::unexpected { std::format("Could not probe devices: {}\n", audioDevicesResult.error()) };
     }
+
+    // A stream would take only some of their channels
+    std::erase_if(audioDevicesResult.value(), [] (const auto& device) { return deviceChannels(*device) > maxChannels(device->m_type); });
 
     m_audioDevices.swap(audioDevicesResult.value());
     return {};
@@ -144,26 +163,37 @@ auto AudioEngine::audioStreamParams() const -> std::expected<std::shared_ptr<con
 }
 
 auto AudioEngine::connectOutput(ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer, const audio_device::ChannelCount_t firstChannel)
-                -> std::expected<void, std::string> {
+                -> std::expected<std::size_t, std::string> {
     const auto channelCount { m_buffer != nullptr ? m_buffer->numberOfChannels() : audio_device::ChannelCount_t { 0 } };
 
     if (ringAudioBuffer.numberOfChannels() > channelCount or firstChannel > channelCount - ringAudioBuffer.numberOfChannels()) {
         return std::unexpected { std::string { "Ring channels are out of the stream's channels" } };
     }
 
-    return m_outputConnections.connect(ringAudioBuffer, firstChannel);
+    const auto connection { m_outputConnections.connect(Connection { ringAudioBuffer, firstChannel }) };
+
+    if (not connection.has_value()) {
+        return std::unexpected { std::string { "No free connection" } };
+    }
+
+    return connection.value();
 }
 
-auto AudioEngine::disconnect(const ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer) -> void {
-    m_outputConnections.disconnect(ringAudioBuffer);
+auto AudioEngine::disconnect(const std::size_t connection) -> void {
+    m_outputConnections.disconnect(connection);
 }
 
 auto AudioEngine::inputLevels(std::span<float> inputLevels) const -> void {
-    std::ranges::transform(m_inputAudioStats, std::ranges::begin(inputLevels), [] (const auto& stats) { return stats->max(); });
+    // As many as the span holds: there are levels for every channel a stream can take
+    for (auto&& [level, stats] : std::views::zip(inputLevels, m_inputAudioStats)) {
+        level = stats->max();
+    }
 }
 
 auto AudioEngine::outputLevels(std::span<float> outputLevels) const -> void {
-    std::ranges::transform(m_outputAudioStats, std::ranges::begin(outputLevels), [] (const auto& stats) { return stats->max(); });
+    for (auto&& [level, stats] : std::views::zip(outputLevels, m_outputAudioStats)) {
+        level = stats->max();
+    }
 }
 
 auto AudioEngine::getAudioDevice(const std::string& deviceName, const audio_device::AudioDeviceType deviceType) const
@@ -241,15 +271,16 @@ auto AudioEngine::audioDeviceSummaryList(const audio_device::AudioDeviceType dev
     std::vector<audio_device::AudioDeviceSummary> audioDeviceSummaryList {};
     for (auto& device : m_audioDevices
                         | std::views::filter([&deviceType] (const auto& audioDevice) { return audioDevice->m_type == deviceType; })) {
-        audioDeviceSummaryList.emplace_back(device->m_deviceName, device->m_nativeDataFormats[0].m_maxChannels);
+        audioDeviceSummaryList.emplace_back(device->m_deviceName, deviceChannels(*device));
     }
 
     return audioDeviceSummaryList;
 }
 
 auto AudioEngine::processInput(const audio_buffer::AudioBuffer<float>& buffer) const -> void {
-    // The input channels come first in buffer: one input strip each
-    for (auto channel { audio_device::ChannelCount_t { 0 } };  channel < m_firstOutputChannel; ++channel) {
+    // Every input strip, as any of them can take any input channel: one with no routing costs a check. Each strip overwrites
+    // its part of the processed buffer before mixing it, so that buffer needs no clearing
+    for (auto channel { audio_device::ChannelCount_t { 0 } };  channel < MAX_INPUT_CHANNELS; ++channel) {
         const auto [inputRouting, outputRouting] { m_audioMixer->inputRouting(channel) };
 
         if (not inputRouting.isMono() and not inputRouting.isStereo())
@@ -299,9 +330,6 @@ auto AudioEngine::processOutput(audio_buffer::AudioBuffer<float>& buffer) const 
 }
 
 auto AudioEngine::process(const audio_buffer::AudioBuffer<float>& inputBuffer, audio_buffer::AudioBuffer<float>& outputBuffer) -> void {
-    if (m_processedInputBuffer)
-        m_processedInputBuffer->clear();
-
     updateAudioStats(inputBuffer, m_inputAudioStats);
 
     auto& buffer { *m_buffer };
@@ -319,10 +347,9 @@ auto AudioEngine::process(const audio_buffer::AudioBuffer<float>& inputBuffer, a
 
     processInput(buffer);
     processOutput(buffer);
-    m_outputConnections.forEach([&buffer] (ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer,
-                                           const audio_device::ChannelCount_t firstChannel) {
+    m_outputConnections.forEach([&buffer] (const Connection& connection) {
         // A reader that falls behind loses whole blocks, never part of one, which the ring counts in droppedFrames()
-        std::ignore = ringAudioBuffer.enqueue(buffer, firstChannel);
+        std::ignore = connection.m_ringAudioBuffer.enqueue(buffer, connection.m_firstChannel);
     });
 
     for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < outputChannels; ++channel) {
@@ -348,7 +375,7 @@ auto AudioEngine::getDeviceSelection(const std::optional<std::string>& deviceNam
 
     const auto& device { *deviceItrResult.value()->get() };
 
-    return std::optional<audio_stream_params::DeviceSelection> { std::in_place, device.m_deviceId, device.m_nativeDataFormats[0].m_maxChannels };
+    return std::optional<audio_stream_params::DeviceSelection> { std::in_place, device.m_deviceId, deviceChannels(device) };
 }
 
 auto AudioEngine::replaceStream(std::shared_ptr<const audio_stream_params::AudioStreamParams> streamParams) -> std::expected<void, std::string> {
@@ -356,28 +383,17 @@ auto AudioEngine::replaceStream(std::shared_ptr<const audio_stream_params::Audio
     const auto outputChannelCount { streamParams->outputChannelCount() };
     const auto bufferLength { streamParams->m_bufferLength };
 
-    // Everything that can fail is built before the running stream is touched
+    // Everything that can fail is built before the running stream is touched: the buffers, sized for this stream. The mixer
+    // and the levels were made once
     std::unique_ptr<audio_buffer::AudioBuffer<float>> processedInputBuffer { nullptr };
 
+    // Two channels for each input strip, as any of them can be stereo
     if (inputChannelCount > 0) {
-        processedInputBuffer = audio_buffer::makeAudioBuffer<float>(inputChannelCount * 2, bufferLength);
-    }
-
-    // Output audio is always stereo, so for each couple of channels we get 1 mixer channel
-    auto audioMixerResult { audio_mixer::makeAudioMixer<float>(inputChannelCount, outputChannelCount / 2) };
-
-    if (not audioMixerResult.has_value()) {
-        return std::unexpected { std::format("Error creating audio mixer: {}", audioMixerResult.error()) };
+        processedInputBuffer = audio_buffer::makeAudioBuffer<float>(MAX_INPUT_CHANNELS * 2, bufferLength);
     }
 
     // The input channels first, then the output channels
     auto buffer { audio_buffer::makeAudioBuffer<float>(inputChannelCount + outputChannelCount, bufferLength) };
-
-    std::vector<std::unique_ptr<audio_buffer::AudioStats<float>>> inputAudioStats {};
-    std::ranges::generate_n(std::back_inserter(inputAudioStats), inputChannelCount, [] () { return audio_buffer::makeAudioStats<float>(); });
-
-    std::vector<std::unique_ptr<audio_buffer::AudioStats<float>>> outputAudioStats {};
-    std::ranges::generate_n(std::back_inserter(outputAudioStats), outputChannelCount, [] () { return audio_buffer::makeAudioStats<float>(); });
 
     if (not closeStream()) {
         return std::unexpected { "Could not close running stream" };
@@ -385,22 +401,16 @@ auto AudioEngine::replaceStream(std::shared_ptr<const audio_stream_params::Audio
 
     // Audio thread stops here
     m_audioStreamParams.swap(streamParams);
-
     m_processedInputBuffer.swap(processedInputBuffer);
-
-    if (m_processedInputBuffer) {
-        m_processedInputBuffer->clear();
-    }
-
-    m_audioMixer.swap(audioMixerResult.value());
-
     m_buffer.swap(buffer);
     m_firstOutputChannel = inputChannelCount;
     // The rings were connected to the channels of the previous stream
     m_outputConnections.disconnectAll();
 
-    m_inputAudioStats.swap(inputAudioStats);
-    m_outputAudioStats.swap(outputAudioStats);
+    // The mixer's channels start over with each stream, and so do the levels
+    m_audioMixer->reset();
+    resetAudioStats(m_inputAudioStats);
+    resetAudioStats(m_outputAudioStats);
 
     if (not openStream()) {
         return std::unexpected { "Could not open stream" };
@@ -409,9 +419,20 @@ auto AudioEngine::replaceStream(std::shared_ptr<const audio_stream_params::Audio
     return {};
 }
 
+auto AudioEngine::resetAudioStats(const std::vector<std::unique_ptr<audio_buffer::AudioStats<float>>>& audioStats) -> void {
+    for (const auto& stats : audioStats) {
+        stats->min(0.0f);
+        stats->max(0.0f);
+        stats->rms(0.0f);
+    }
+}
+
 auto AudioEngine::updateAudioStats(const audio_buffer::AudioBuffer<float>& buffer,
                                    const std::vector<std::unique_ptr<audio_buffer::AudioStats<float>>>& audioStats) -> void {
-    for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < buffer.numberOfChannels(); ++channel) {
+    // There are levels for the channels a stream can take: a buffer with more goes no further
+    const auto channels { std::min(buffer.numberOfChannels(), static_cast<audio_device::ChannelCount_t>(audioStats.size())) };
+
+    for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < channels; ++channel) {
         const auto [min, max, rms] { buffer.computeStats(channel) };
 
         auto& stats { *audioStats[channel] };
@@ -431,7 +452,14 @@ auto makeAudioEngine(const audio_library_wrapper::LogCallback& logCallback, audi
             return std::unexpected { std::format("Error setting audio driver: {}", audioLibraryWrapper.error()) };
         }
 
-        return std::make_unique<AudioEngine>(logCallback, std::move(audioLibraryWrapper).value(), backendEvents);
+        // Output audio is always stereo: a mixer channel for each pair of output channels
+        auto audioMixer { audio_mixer::makeAudioMixer<float>(AudioEngine::MAX_INPUT_CHANNELS, AudioEngine::MAX_OUTPUT_CHANNELS / 2) };
+
+        if (not audioMixer.has_value()) {
+            return std::unexpected { std::format("Error creating audio mixer: {}", audioMixer.error()) };
+        }
+
+        return std::make_unique<AudioEngine>(logCallback, std::move(audioLibraryWrapper).value(), backendEvents, std::move(audioMixer).value());
     } catch (const std::exception& e) {
         return std::unexpected { std::string { e.what() } };
     }

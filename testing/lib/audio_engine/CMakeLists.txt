@@ -12,7 +12,7 @@ add_executable(
   ring_audio_buffer_tests.cpp
   audio_writer_tests.cpp
   audio_recorder_tests.cpp
-  audio_connections_tests.cpp
+  audio_slots_tests.cpp
 )
 
 target_sources(

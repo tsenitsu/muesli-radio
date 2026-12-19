@@ -95,12 +95,12 @@ auto AudioEngineManager::audioStreamParams() -> ats::Result<std::expected<std::s
 }
 
 auto AudioEngineManager::connectOutput(ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer,
-                                       const ae::audio_device::ChannelCount_t firstChannel) -> ats::Result<std::expected<void, std::string>> {
+                                       const ae::audio_device::ChannelCount_t firstChannel) -> ats::Result<std::expected<std::size_t, std::string>> {
     return enqueue([this, &ringAudioBuffer, firstChannel] () { return m_audioEngine->connectOutput(ringAudioBuffer, firstChannel); });
 }
 
-auto AudioEngineManager::disconnect(const ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer) -> ats::Result<void> {
-    return enqueue([this, &ringAudioBuffer] () { m_audioEngine->disconnect(ringAudioBuffer); });
+auto AudioEngineManager::disconnect(const std::size_t connection) -> ats::Result<void> {
+    return enqueue([this, connection] () { m_audioEngine->disconnect(connection); });
 }
 
 auto AudioEngineManager::inputChannelName(std::string channelName, const ae::audio_device::ChannelCount_t channelCount) -> ats::Result<void> {

@@ -71,8 +71,8 @@ public:
     [[nodiscard]] auto inputAudioDeviceSummaryList() -> std::expected<std::vector<ae::audio_device::AudioDeviceSummary>, std::string>;
     [[nodiscard]] auto outputAudioDeviceSummaryList() -> std::expected<std::vector<ae::audio_device::AudioDeviceSummary>, std::string>;
 
-    // Stops the recording first. On success the devices are open with streamSettings, and with a new mixer: the strips start
-    // over. On failure the session keeps the devices it had, unless the engine closed them on the way: see areDevicesOpen()
+    // Stops the recording first. On success the devices are open with streamSettings, and the mixer's strips start over. On
+    // failure the session keeps the devices it had, unless the engine closed them on the way: see areDevicesOpen()
     [[nodiscard]] auto openDevices(AudioStreamSettings streamSettings) -> std::expected<void, std::string>;
     // Whether the devices last opened still run, as far as the events read so far tell
     [[nodiscard]] auto areDevicesOpen() const -> bool;

@@ -21,7 +21,7 @@ using logger::LoggingEvents;
 // A session with its devices open, as openDevices() leaves it
 auto openSession() -> SessionState {
     SessionState state {};
-    state.m_streamSettings = StreamSettings {};
+    state.m_streamSettings = AudioStreamSettings {};
     state.m_streamSettings->m_outputDeviceName = "Output";
     return state;
 }

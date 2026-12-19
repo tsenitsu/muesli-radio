@@ -11,6 +11,10 @@ export using SampleRate_t = unsigned int;
 export using ChannelCount_t = unsigned int;
 export using Flags_t = unsigned int;
 
+// The most channels of a device that takes any number of them, as miniaudio's null device: miniaudio reports them up to
+// its maximum
+export constexpr ChannelCount_t ANY_CHANNEL_COUNT { MA_MAX_CHANNELS };
+
 #ifdef _WIN32
 // An ASIO driver is identified by the CLSID of its COM class, kept as its 16 bytes so that this module needs no Windows
 // header. Its input and output devices share the id: a process loads one ASIO driver, which serves both
