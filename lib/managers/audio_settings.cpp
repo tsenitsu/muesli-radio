@@ -97,8 +97,14 @@ auto AudioSettings::setupDriverDropdown(const audio_engine::audio_driver::AudioD
     m_settingsDialog.configureDropdown(SettingsDropdown::AudioDriver,
         [] { return ui::components::makeMenuItems(audio_engine::audio_driver::availableAudioDrivers.size(), driverItem); },
         [this](const unsigned int id, std::string_view) {
+            const auto newAudioDriver { audio_engine::audio_driver::availableAudioDrivers[id] };
+
+            // In use already: set again, it would close the devices
+            if (m_appController.audioDriver() == newAudioDriver)
+                return true;
+
             // Stops the recording first
-            if (auto result { m_appController.audioDriver(audio_engine::audio_driver::availableAudioDrivers[id]) };
+            if (auto result { m_appController.audioDriver(newAudioDriver) };
                 not result.has_value()) {
                 // The engine keeps its previous driver, and so does the dropdown
                 m_settingsDialog.postToast(result.error());
