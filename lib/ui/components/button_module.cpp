@@ -14,6 +14,9 @@ public:
 
     auto enabled(bool shouldEnable) -> void;
     auto onClick(std::function<void()> callback) -> void;
+    // Back to its idle look, neither hovered nor pressed: for a window that closes under the mouse, which some platforms do
+    // without telling the button that the mouse left
+    auto reset() -> void;
 
     auto draw(visage::Canvas& canvas) -> void override;
     auto mouseDown(const visage::MouseEvent& e) -> void override;

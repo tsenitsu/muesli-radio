@@ -61,8 +61,10 @@ auto AudioEngine::audioDriver(const audio_driver::AudioDriver newAudioDriver) ->
         return std::unexpected { audioLibraryWrapper.error() };
     }
 
-    // The previous driver goes, and its stream with it: from here on no callback runs
+    // The previous driver goes, and its stream with it: from here on no callback runs. Its devices go too: a lookup finds none
+    // until the new driver's are probed. A stream keeps the ids of its devices, not the devices
     m_audioLibraryWrapper = std::move(audioLibraryWrapper).value();
+    m_audioDevices.clear();
     m_outputConnections.disconnectAll();
 
     return {};

@@ -28,9 +28,9 @@ public:
 class AudioEngineMock final: public AudioEngine {
 public:
     // As makeAudioEngine() does: a mixer for the most channels a stream takes, and a wrapper that raises its events in
-    // backendEvents too
+    // backendEvents too. Logs go nowhere, but somewhere: a driver change makes a real wrapper, which logs
     explicit AudioEngineMock(audio_library_wrapper::BackendEvents& backendEvents)
-     :  AudioEngine { nullptr, std::make_unique<AudioLibraryWrapperMock>(nullptr, audio_driver::availableAudioDrivers[0], backendEvents), backendEvents,
+     :  AudioEngine { [] (auto, auto, auto) {}, std::make_unique<AudioLibraryWrapperMock>(nullptr, audio_driver::availableAudioDrivers[0], backendEvents), backendEvents,
                       audio_mixer::makeAudioMixer<float>(AudioEngine::MAX_INPUT_CHANNELS, AudioEngine::MAX_OUTPUT_CHANNELS / 2).value() } {}
 
     using AudioEngine::getAudioDevice;
@@ -135,6 +135,18 @@ TEST_F(AudioEngineTest, getAudioDevice) {
     EXPECT_EQ(***m_audioEngineMock.getAudioDevice("output", audio_device::AudioDeviceType::Output), *makeOutputDevice());
     EXPECT_EQ(m_audioEngineMock.getAudioDevice("output", audio_device::AudioDeviceType::Input), std::unexpected { "Audio device not found" });
     EXPECT_EQ(m_audioEngineMock.getAudioDevice("non existing device", audio_device::AudioDeviceType::Input), std::unexpected { "Audio device not found" });
+}
+
+TEST_F(AudioEngineTest, audioDriverForgetsDevices) {
+    m_audioEngineMock.m_audioDevices.push_back(makeDefaultInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(makeDefaultOutputDevice());
+
+    // The devices listed are the previous driver's: none is found until the new driver's are probed
+    ASSERT_TRUE(m_audioEngineMock.audioDriver(audio_driver::AudioDriver::Null).has_value());
+
+    EXPECT_EQ(m_audioEngineMock.defaultInputAudioDeviceName(), std::unexpected { "Audio device not found" });
+    EXPECT_EQ(m_audioEngineMock.defaultOutputAudioDeviceName(), std::unexpected { "Audio device not found" });
+    EXPECT_EQ(m_audioEngineMock.getAudioDevice("defaultInput", audio_device::AudioDeviceType::Input), std::unexpected { "Audio device not found" });
 }
 
 TEST_F(AudioEngineTest, audioDeviceSummaryList) {

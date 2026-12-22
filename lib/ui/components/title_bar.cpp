@@ -17,13 +17,14 @@ import fonts;
 
 namespace ui::components {
 
-TitleBar::TitleBar(std::string_view title)
- :  m_title { title } {
+TitleBar::TitleBar(std::string_view title, const visage::theme::ColorId backgroundColor)
+ :  m_title { title },
+    m_backgroundColor { backgroundColor } {
     setIgnoresMouseEvents(true, true);
 }
 
 auto TitleBar::draw(visage::Canvas& canvas) -> void {
-    canvas.setColor(colors::DarkBackgroundColor);
+    canvas.setColor(m_backgroundColor);
     canvas.rectangle(0, 0, width(), height());
 
     canvas.setColor(colors::TextColor);

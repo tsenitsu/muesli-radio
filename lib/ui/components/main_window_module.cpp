@@ -13,24 +13,15 @@ public:
 
     auto run() const -> void;
 
-    auto configureAudioDriverDropdown(std::function<std::vector<MenuItem>()> onMenuOpen, std::function<bool(unsigned int, std::string_view)> onSelection, std::pair<unsigned int, std::string> defaultValue) const -> void;
-    auto configureSampleRateDropdown(std::function<std::vector<MenuItem>()> onMenuOpen, std::function<bool(unsigned int, std::string_view)> onSelection) const -> void;
-    auto configureInputDeviceDropdown(std::function<std::vector<MenuItem>()> onMenuOpen, std::function<bool(unsigned int, std::string_view)> onSelection) const -> void;
-    auto configureOutputDeviceDropdown(std::function<std::vector<MenuItem>()> onMenuOpen, std::function<bool(unsigned int, std::string_view)> onSelection) const -> void;
-    auto configureBufferLengthDropdown(std::function<std::vector<MenuItem>()> onMenuOpen, std::function<bool(unsigned int, std::string_view)> onSelection) const -> void;
-    auto configureOpenDevicesButton(std::function<void()> onClick) const -> void;
-    auto configureSampleFormatDropdown(std::function<std::vector<MenuItem>()> onMenuOpen, std::function<bool(unsigned int, std::string_view)> onSelection) const -> void;
+    auto configureSettingsButton(std::function<void()> onClick) const -> void;
     auto configureRecordingToggle(std::function<bool(bool)> onToggle) const -> void;
-    auto configureSelectFolderButton(std::function<void()> onClick) const -> void;
-    auto updateOutputFolderPath(std::string_view path) const -> void;
+    // Called when the window closes
+    auto configureHide(std::function<void()> onHide) const -> void;
     auto configureMeters(unsigned int inputs, unsigned int outputs, std::function<std::span<const float>()> onTimerCallbackInput, std::function<std::span<const float>()> onTimerCallbackOutput) const -> void;
-    auto configureLoopbackToggle(std::function<bool(bool)> onToggle) const -> void;
     // Calls onTimer every interval on the UI thread, while the window runs
     auto configurePolling(std::chrono::milliseconds interval, std::function<void()> onTimer) const -> void;
     // Turns the recording toggle on or off without calling its callback, e.g. once a recording stopped by itself
     auto updateRecordingToggle(bool isOn) const -> void;
-
-    auto resetAudioDevicesControls() const -> void;
 
     auto addInputRow(std::string_view inputName, std::function<void(std::string)> onTextChange,
         std::function<std::vector<MenuItem>()> onInputMenuOpen, std::function<bool(unsigned int, std::string_view)> onInputSelection,
@@ -39,6 +30,8 @@ public:
             std::function<std::vector<MenuItem>()> onOutputMenuOpen, std::function<bool(unsigned int, std::string_view)> onOutputSelection) const -> void;
 
     auto enableControls(bool enabled, bool allowRecordingButton = false) const -> void;
+    // The recording toggle alone, e.g. while the settings are open
+    auto enableRecordingToggle(bool enabled) const -> void;
     auto postToast(std::string_view message) const -> void;
     auto clearInputs() const -> void;
     auto clearOutputs() const -> void;

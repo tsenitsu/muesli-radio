@@ -8,6 +8,9 @@ namespace ui::components {
 
 export class ToastPopup : public visage::Frame, public visage::EventTimer {
 public:
+    // The progress bar along its top edge. The rest of its height holds the glyph and the message
+    static constexpr float BAR_H { 2.f };
+
     ToastPopup(std::string_view message, int durationMs);
 
     auto onDismiss(std::function<void(ToastPopup*)> callback) -> void;

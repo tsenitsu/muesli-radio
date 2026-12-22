@@ -88,6 +88,10 @@ auto Button::mouseEnter(const visage::MouseEvent&) -> void {
 }
 
 auto Button::mouseExit(const visage::MouseEvent&) -> void {
+    reset();
+}
+
+auto Button::reset() -> void {
     if (m_isHovered || m_isPressed) {
         m_isHovered = false;
         m_isPressed = false;

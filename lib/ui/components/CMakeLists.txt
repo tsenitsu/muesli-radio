@@ -10,6 +10,10 @@ add_library(components
         level_meter.cpp
         button.cpp
         folder_picker.cpp
+        list_box.cpp
+        settings_dialog.cpp
+        toast_stack.cpp
+        native_window.cpp
 )
 
 target_custom_compiler_options(components)
@@ -27,7 +31,17 @@ target_sources(components
         level_meter_module.cpp
         button_module.cpp
         folder_picker_module.cpp
+        list_box_module.cpp
+        settings_dialog_module.cpp
+        toast_stack_module.cpp
+        native_window_module.cpp
 )
 
 target_link_libraries(components PRIVATE visage colors fonts nfd::nfd utils)
+
+# native_window's own calls under X11
+if (UNIX AND NOT APPLE)
+    find_package(X11 REQUIRED)
+    target_link_libraries(components PRIVATE X11::X11)
+endif()
 

@@ -41,6 +41,8 @@ auto ToastPopup::timerCallback() -> void {
 auto ToastPopup::draw(visage::Canvas& canvas) -> void {
     const float w { width() };
     const float h { height() };
+    // Below the progress bar: the glyph and the message are sized and centred in it, as a button's label is in the button
+    const float bodyH { h - BAR_H };
 
     // 1. Draw Background & Border
     canvas.setColor(m_isHovered ? colors::ComponentBackgroundHover : colors::ComponentBackground);
@@ -52,19 +54,19 @@ auto ToastPopup::draw(visage::Canvas& canvas) -> void {
     // 2. Draw Progress Bar
     canvas.setColor(visage::Color(1.0f, 1.0f, 1.0f, 1.0f));
     const float barWidth { w * (1.0f - m_progress) };
-    canvas.fill(0, 0, barWidth, 2.0f);
+    canvas.fill(0, 0, barWidth, BAR_H);
 
     // 3. Draw the 'X' with the font, as the "×" glyph
     canvas.setColor(m_isHovered ? colors::ComponentTextPrimary : colors::ComponentTextSecondary);
-    const visage::Font closeFont(h * 0.50f, fonts::jetbrainsMonoRegular);
+    const visage::Font closeFont(bodyH * 0.50f, fonts::jetbrainsMonoRegular);
 
-    // This centers the "×" multiplication glyph perfectly inside the (0, 0, h, h) square boundary
-    canvas.text(visage::String("×"), closeFont, visage::Font::kCenter, 0.f, 0.f, h, h);
+    // This centers the "×" multiplication glyph inside the square below the bar
+    canvas.text(visage::String("×"), closeFont, visage::Font::kCenter, 0.f, BAR_H, bodyH, bodyH);
 
     // 4. Draw Message Text
     canvas.setColor(colors::ComponentTextPrimary);
-    const visage::Font font(h * 0.45f, fonts::jetbrainsMonoRegular);
-    canvas.text(visage::String(m_message.c_str()), font, visage::Font::kLeft, h + 5.f, 0.f, w - h - 10.f, h);
+    const visage::Font font(bodyH * 0.45f, fonts::jetbrainsMonoRegular);
+    canvas.text(visage::String(m_message.c_str()), font, visage::Font::kLeft, bodyH + 5.f, BAR_H, w - bodyH - 10.f, bodyH);
 }
 
 auto ToastPopup::dismiss() -> void {
