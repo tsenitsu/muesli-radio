@@ -68,10 +68,11 @@ auto Button::mouseDown(const visage::MouseEvent&) -> void {
     }
 }
 
-auto Button::mouseUp(const visage::MouseEvent&) -> void {
+auto Button::mouseUp(const visage::MouseEvent& e) -> void {
     if (m_isEnabled && m_isPressed) {
         m_isPressed = false;
-        if (m_onClick) {
+        // Not when released outside the button, nor when the window loses the focus with the mouse still down
+        if (m_onClick && !e.isCancelled() && localBounds().contains(e.position)) {
             m_onClick();
         }
 
