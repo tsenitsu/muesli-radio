@@ -263,9 +263,10 @@ SettingsDialog::SettingsDialogImplementation::SettingsDialogImplementation()
 }
 
 auto SettingsDialog::SettingsDialogImplementation::show() -> void {
-    // Open already: brought to the front as it is. Shown again, it would take its first size back
-    if (m_applicationWindow.isShowing()) {
-        bringToFront(*m_applicationWindow.window());
+    // Open already, or minimized, which macOS doesn't count as showing: brought to the front as it is. Shown again, it would take
+    // its first size back
+    if (const auto* window { m_applicationWindow.window() }; window != nullptr and not window->isClosed()) {
+        bringToFront(*window);
         return;
     }
 
