@@ -6,14 +6,19 @@ import colors;
 import fonts;
 
 namespace ui::components {
-ToastPopup::ToastPopup(std::string_view message, int durationMs)
+ToastPopup::ToastPopup(std::string_view message, const float fullWidth, int durationMs)
  :  m_message(message),
+    m_fullWidth { fullWidth },
     m_startTime { std::chrono::steady_clock::now() },
     m_durationMs { durationMs },
     m_isHovered { false },
     m_onDismiss { nullptr },
     m_progress { 0.f } {
     startTimer(POLL_MS);
+}
+
+auto ToastPopup::fullWidth() const -> float {
+    return m_fullWidth;
 }
 
 auto ToastPopup::onDismiss(std::function<void(ToastPopup*)> callback) -> void {

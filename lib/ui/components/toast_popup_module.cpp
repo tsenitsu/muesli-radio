@@ -11,8 +11,10 @@ public:
     // The progress bar along its top edge. The rest of its height holds the glyph and the message
     static constexpr float BAR_H { 2.f };
 
-    ToastPopup(std::string_view message, int durationMs);
+    // fullWidth shows the whole message
+    ToastPopup(std::string_view message, float fullWidth, int durationMs);
 
+    [[nodiscard]] auto fullWidth() const -> float;
     auto onDismiss(std::function<void(ToastPopup*)> callback) -> void;
 
     auto timerCallback() -> void override;
@@ -27,6 +29,7 @@ private:
     static constexpr int POLL_MS { 30 };
 
     std::string m_message;
+    float m_fullWidth;
     std::chrono::steady_clock::time_point m_startTime;
     int m_durationMs;
     bool m_isHovered;

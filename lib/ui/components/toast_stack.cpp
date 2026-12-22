@@ -34,8 +34,7 @@ auto ToastStack::post(std::string_view message) -> void {
 
     const float calculatedW = std::clamp(iconSpace + textWidth + rightPadding, 150.f, 1800.f);
 
-    auto toast { std::make_unique<ToastPopup>(message, DURATION_MS) };
-    toast->setBounds(0.0f, 0.0f, calculatedW, TOAST_FRAME_H);
+    auto toast { std::make_unique<ToastPopup>(message, calculatedW, DURATION_MS) };
 
     toast->onDismiss([this](ToastPopup* t) {
         const auto it { std::ranges::find_if(m_toasts, [t](const auto& p)  {
@@ -63,7 +62,8 @@ auto ToastStack::layout() const -> void {
     float currentY { m_parent.height() - m_margin - m_roomBelow - TOAST_FRAME_H };
 
     for (auto it { m_toasts.rbegin() }; it != m_toasts.rend(); ++it) {
-        const float dynamicW { (*it)->width() };
+        // Within the window's margins, which cut a longer message at its end. The window has no width until it opens
+        const float dynamicW { std::clamp(m_parent.width() - (m_margin * 2.f), 0.f, (*it)->fullWidth()) };
         const float x { m_parent.width() - dynamicW - m_margin };
         (*it)->setBounds(x, currentY, dynamicW, TOAST_FRAME_H);
         currentY -= (TOAST_FRAME_H + GAP);
