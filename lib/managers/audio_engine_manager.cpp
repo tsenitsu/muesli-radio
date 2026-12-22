@@ -8,6 +8,9 @@ namespace ats = async_task_scheduler;
 
 namespace managers {
 
+// Works around a GCC 16 bug: it crashes on the constructor below unless this member's type is complete before it
+static_assert(sizeof(ae::audio_library_wrapper::BackendEvents) != 0);
+
 AudioEngineManager::AudioEngineManager(ats::AsyncTaskScheduler& scheduler, const unsigned int threadId, LoggerManager& loggerManager,
                                        const ae::audio_driver::AudioDriver audioDriver)
   : TaskManager { scheduler, threadId },

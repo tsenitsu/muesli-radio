@@ -23,6 +23,9 @@ auto LoggerManager::writeLog(const std::chrono::milliseconds triggerInterval, Lo
     }
 }
 
+// Works around a GCC 16 bug: it crashes on the constructor below unless this member's type is complete before it
+static_assert(sizeof(logger::LoggingEvents) != 0);
+
 LoggerManager::LoggerManager(ats::AsyncTaskScheduler &scheduler, const unsigned int threadId)
  :  TaskManager { scheduler, threadId },
     m_loggingEvents {},

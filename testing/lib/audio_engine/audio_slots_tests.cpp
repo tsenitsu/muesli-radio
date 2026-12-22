@@ -185,6 +185,11 @@ TEST(AudioSlots, emptiesRings) {
 
 namespace {
 
+// Not in the template below, where GCC 16 reports this comparison as a zero used as a null pointer
+auto isBefore(const std::chrono::steady_clock::time_point deadline) -> bool {
+    return std::chrono::steady_clock::now() < deadline;
+}
+
 // Another thread runs forEach() block after block, as the audio callback does, while a new ring is connected and then
 // disconnected with disconnectRing(), again and again. Counts the rings that got no whole blocks, or got some once
 // disconnected. Each ring is destroyed right after: a write still going on would show, and AddressSanitizer would catch it
@@ -222,7 +227,7 @@ auto countBadDisconnects(DisconnectRing disconnectRing) -> int {
         // Disconnects the ring once the audio thread is writing to it, or after a second if it never gets to
         const auto deadline { std::chrono::steady_clock::now() + std::chrono::seconds { 1 } };
 
-        while (frames == 0 and std::chrono::steady_clock::now() < deadline) {
+        while (frames == 0 and isBefore(deadline)) {
             std::ignore = ringAudioBuffer->dequeue(*ringContent);
             frames += ringContent->bufferLength();
         }
@@ -235,7 +240,7 @@ auto countBadDisconnects(DisconnectRing disconnectRing) -> int {
         // Nothing may arrive once the disconnection has returned
         const auto settled { std::chrono::steady_clock::now() + std::chrono::microseconds { 100 } };
 
-        while (std::chrono::steady_clock::now() < settled) {
+        while (isBefore(settled)) {
             std::this_thread::yield();
         }
 

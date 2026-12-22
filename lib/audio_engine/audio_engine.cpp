@@ -19,7 +19,11 @@ auto makeDriverLibraryWrapper(const audio_library_wrapper::LogCallback& logCallb
 
 // The most channels a stream takes from a device of deviceType. Loopback captures come from output devices
 auto maxChannels(const audio_device::AudioDeviceType deviceType) -> audio_device::ChannelCount_t {
-    return deviceType == audio_device::AudioDeviceType::Input ? AudioEngine::MAX_INPUT_CHANNELS : AudioEngine::MAX_OUTPUT_CHANNELS;
+    // Not with ?: as GCC's -Wduplicated-branches rejects one between two equal constants, and both are 32
+    if (deviceType == audio_device::AudioDeviceType::Input)
+        return AudioEngine::MAX_INPUT_CHANNELS;
+
+    return AudioEngine::MAX_OUTPUT_CHANNELS;
 }
 
 // The channels a stream takes from device: all of them. A device that takes any number of them gives as many as a stream

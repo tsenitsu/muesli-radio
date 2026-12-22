@@ -1,6 +1,9 @@
-module;
-#include <visage_windowing/windowing.h>
 export module native_window;
+
+// Visage's class, declared here instead of including its header. With the header, GCC 16 rejects the files that import this
+// module and include Visage too: it meets one of Visage's functions twice and wrongly reports a conflict. extern "C++" says
+// that the class isn't this module's: without it, this would be a different class from Visage's
+extern "C++" namespace visage { class Window; }
 
 namespace ui::components {
 
