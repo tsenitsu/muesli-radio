@@ -42,7 +42,7 @@ private:
     auto setupDeviceDropdowns() -> void;
     auto setupBufferLengthDropdown() -> void;
     auto setupLoopbackToggle() -> void;
-    // Keeps the devices listed, with "No device" last, or the previous list after telling the user why
+    // Keeps the devices listed, with "No device" first, or the previous list after telling the user why
     auto listDevices(std::expected<std::vector<audio_engine::audio_device::AudioDeviceSummary>, std::string> listed,
                      std::vector<audio_engine::audio_device::AudioDeviceSummary>& devices) -> void;
     // Shows the pending selections

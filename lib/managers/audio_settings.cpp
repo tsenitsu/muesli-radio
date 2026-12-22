@@ -23,7 +23,7 @@ using audio_engine::audio_device::AudioDeviceSummary;
     return { index, std::to_string(AppController::allowedBufferLengths()[index]) };
 }
 
-// The last item of the device lists, which selects no device: the only item without channels
+// The first item of the device lists, which selects no device: the only item without channels
 constexpr std::string_view NO_DEVICE { "No device" };
 
 // The item of device in devices, the list its menu showed last: with no id when that list does not have it
@@ -226,7 +226,7 @@ auto AudioSettings::listDevices(std::expected<std::vector<AudioDeviceSummary>, s
     }
 
     devices = std::move(listed).value();
-    devices.emplace_back(std::string { NO_DEVICE }, audio_engine::audio_device::ChannelCount_t { 0 });
+    devices.emplace(devices.begin(), std::string { NO_DEVICE }, audio_engine::audio_device::ChannelCount_t { 0 });
 }
 
 auto AudioSettings::display() const -> void {
