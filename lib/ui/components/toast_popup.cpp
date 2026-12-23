@@ -48,6 +48,8 @@ auto ToastPopup::draw(visage::Canvas& canvas) -> void {
     const float h { height() };
     // Below the progress bar: the glyph and the message are sized and centred in it, as a button's label is in the button
     const float bodyH { h - BAR_H };
+    // The bar in whole pixels, as the text starts below it: text that starts between two pixels is blurred and loses its bottom
+    const float barH { std::floor(BAR_H * dpiScale()) / dpiScale() };
 
     // 1. Draw Background & Border
     canvas.setColor(m_isHovered ? colors::ComponentBackgroundHover : colors::ComponentBackground);
@@ -59,19 +61,21 @@ auto ToastPopup::draw(visage::Canvas& canvas) -> void {
     // 2. Draw Progress Bar
     canvas.setColor(visage::Color(1.0f, 1.0f, 1.0f, 1.0f));
     const float barWidth { w * (1.0f - m_progress) };
-    canvas.fill(0, 0, barWidth, BAR_H);
+    canvas.fill(0, 0, barWidth, barH);
 
     // 3. Draw the 'X' with the font, as the "×" glyph
     canvas.setColor(m_isHovered ? colors::ComponentTextPrimary : colors::ComponentTextSecondary);
-    const visage::Font closeFont(bodyH * 0.50f, fonts::jetbrainsMonoRegular);
+    const visage::Font closeFont(bodyH * 0.50f, fonts::jetbrainsMonoRegular, dpiScale());
 
-    // This centers the "×" multiplication glyph inside the square below the bar
-    canvas.text(visage::String("×"), closeFont, visage::Font::kCenter, 0.f, BAR_H, bodyH, bodyH);
+    // This centers the "×" multiplication glyph inside the square below the bar, starting on a whole pixel
+    const visage::String closeGlyph("×");
+    const float closeX { std::round((bodyH - closeFont.stringWidth(closeGlyph.toUtf32())) * 0.5f * dpiScale()) / dpiScale() };
+    canvas.text(closeGlyph, closeFont, visage::Font::kLeft, closeX, barH, bodyH - closeX, bodyH);
 
     // 4. Draw Message Text
     canvas.setColor(colors::ComponentTextPrimary);
     const visage::Font font(bodyH * 0.45f, fonts::jetbrainsMonoRegular);
-    canvas.text(visage::String(m_message.c_str()), font, visage::Font::kLeft, bodyH + 5.f, BAR_H, w - bodyH - 10.f, bodyH);
+    canvas.text(visage::String(m_message.c_str()), font, visage::Font::kLeft, bodyH + 5.f, barH, w - bodyH - 10.f, bodyH);
 }
 
 auto ToastPopup::dismiss() -> void {

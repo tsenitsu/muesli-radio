@@ -13,7 +13,7 @@ module;
 module title_bar;
 
 import colors;
-import fonts;
+import centered_text;
 
 namespace ui::components {
 
@@ -28,8 +28,7 @@ auto TitleBar::draw(visage::Canvas& canvas) -> void {
     canvas.rectangle(0, 0, width(), height());
 
     canvas.setColor(colors::TextColor);
-    const visage::Font font { height() / 2, fonts::jetbrainsMonoRegular };
-    canvas.text(m_title, font, visage::Font::kCenter, 0, 0, width(), height());
+    drawCenteredText(canvas, *this, m_title, height() / 2);
 }
 
 }

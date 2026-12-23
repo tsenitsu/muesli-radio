@@ -58,7 +58,8 @@ auto DropdownPopup::draw(visage::Canvas& canvas) -> void {
     canvas.roundedRectangle(m_listX, m_listY, m_listW, listH, RADIUS);
 
     const visage::Font font(LIST_ROW_HEIGHT * 0.45f, fonts::jetbrainsMonoRegular, dpiScale());
-    const float textW { m_listW - (PAD_X * 2.f) };
+    // The rows' text ends on a whole pixel, so that its letters are sharp
+    const float textW { (std::round((m_listX + m_listW - PAD_X) * dpiScale()) / dpiScale()) - m_listX - PAD_X };
     for (auto i { m_firstRow }; i < m_firstRow + m_visibleRows; ++i) {
         const float rowY { m_listY + (static_cast<float>(i - m_firstRow) * LIST_ROW_HEIGHT) };
         const bool isSelected { m_items[i].id == m_selectedId };
@@ -246,9 +247,9 @@ auto DropdownButton::draw(visage::Canvas& canvas) -> void {
 
     canvas.setColor(m_enabled ? colors::ComponentTextPrimary : colors::ComponentDisabledText);
 
-    // Right-aligned, left of the arrow, and cut at its start when too long
+    // Right-aligned to a whole pixel, left of the arrow, and cut at its start when too long
     const visage::Font font { h * 0.45f, fonts::jetbrainsMonoRegular, dpiScale() };
-    const float textW { w - h - 8.f };
+    const float textW { (std::round((w - h) * dpiScale()) / dpiScale()) - 8.f };
     canvas.text(visage::String { fitStart(m_text, font, textW) }, font, visage::Font::kRight, 8.f, 0.f, textW, h);
 
     const float cx { w - (h * 0.5f) };
@@ -306,7 +307,8 @@ auto DropdownButton::mouseDown(const visage::MouseEvent&) -> void {
 
     auto* top { topParentFrame() };
     const visage::Bounds b { top->relativeBounds(this) };
-    const float listY { b.y() + b.height() };
+    // On a whole pixel: between two, the rows' text would be blurred and lose its bottom
+    const float listY { std::round((b.y() + b.height()) * dpiScale()) / dpiScale() };
 
     auto popup { std::make_unique<DropdownPopup>(this, b.x(), listY, b.width(), top->height() - listY - LIST_MARGIN, m_items, m_selectedId) };
     m_popup = popup.get();

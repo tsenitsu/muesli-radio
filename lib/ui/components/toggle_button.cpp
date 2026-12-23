@@ -3,7 +3,7 @@ module;
 module toggle_button;
 
 import colors;
-import fonts;
+import centered_text;
 
 namespace ui::components {
 
@@ -72,8 +72,7 @@ auto ToggleButton::draw(visage::Canvas& canvas) -> void {
         canvas.setColor(colors::ComponentTextPrimary);
     }
 
-    const visage::Font font { h * 0.45f, fonts::jetbrainsMonoRegular };
-    canvas.text(visage::String(label.c_str()), font, visage::Font::kCenter, 0.f, 0.f, w, h);
+    drawCenteredText(canvas, *this, label, h * 0.45f);
 }
 
 auto ToggleButton::mouseDown(const visage::MouseEvent&) -> void {

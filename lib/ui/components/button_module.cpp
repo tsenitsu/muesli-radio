@@ -4,7 +4,6 @@ export module button;
 
 import std;
 import colors;
-import fonts;
 
 namespace ui::components {
 

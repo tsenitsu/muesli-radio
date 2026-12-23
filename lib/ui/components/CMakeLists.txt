@@ -14,6 +14,7 @@ add_library(components
         settings_dialog.cpp
         toast_stack.cpp
         native_window.cpp
+        centered_text.cpp
 )
 
 target_custom_compiler_options(components)
@@ -35,6 +36,7 @@ target_sources(components
         settings_dialog_module.cpp
         toast_stack_module.cpp
         native_window_module.cpp
+        centered_text_module.cpp
 )
 
 target_link_libraries(components PRIVATE visage colors fonts nfd::nfd utils)

@@ -2,6 +2,8 @@ module;
 #include <visage_ui/frame.h>
 module button;
 
+import centered_text;
+
 namespace ui::components {
 
 Button::Button(std::string_view text)
@@ -57,8 +59,7 @@ auto Button::draw(visage::Canvas& canvas) -> void {
         canvas.setColor(colors::ComponentTextPrimary);
     }
 
-    const visage::Font font { h * 0.45f, fonts::jetbrainsMonoRegular };
-    canvas.text(visage::String(m_text.c_str()), font, visage::Font::kCenter, 0.f, 0.f, w, h);
+    drawCenteredText(canvas, *this, m_text, h * 0.45f);
 }
 
 auto Button::mouseDown(const visage::MouseEvent&) -> void {
