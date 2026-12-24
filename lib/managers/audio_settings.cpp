@@ -73,7 +73,7 @@ auto AudioSettings::apply() -> bool {
         not result.has_value()) {
         m_settingsDialog.postToast(result.error());
 
-        // The previous devices closed on the way: their rows and meters go with them. Otherwise the UI stays as it was
+        // The previous devices closed on the way: their strips go with them. Otherwise the UI stays as it was
         if (not m_appController.areDevicesOpen())
             m_mixerSection.hide();
 

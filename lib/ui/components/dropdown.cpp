@@ -150,7 +150,6 @@ auto DropdownPopup::itemAt(const visage::Point position) const -> std::optional<
 
 DropdownButton::DropdownButton(std::string_view text)
  :  m_text { text },
-    m_defaultText { text },
     m_onSelection { nullptr },
     m_onMenuOpen { nullptr },
     m_items { std::vector<MenuItem>{} },
@@ -159,6 +158,12 @@ DropdownButton::DropdownButton(std::string_view text)
     m_hovered { false },
     m_enabled { true },
     m_popup { nullptr } {}
+
+DropdownButton::~DropdownButton() {
+    // Its list would outlive it in the window
+    if (m_popup)
+        topParentFrame()->removeChild(m_popup);
+}
 
 auto DropdownButton::text(std::string_view text) -> void {
     m_text = text;
@@ -215,23 +220,6 @@ auto DropdownButton::closePopup() -> void {
     m_popup->setVisible(false);
     m_menuOpen = false;
 
-    redraw();
-}
-
-auto DropdownButton::reset() -> void {
-    m_items.clear();
-    m_text = m_defaultText;
-    m_selectedId = std::numeric_limits<unsigned int>::max();
-
-    if (m_popup) {
-        if (auto* top { topParentFrame() }) {
-            top->removeChild(m_popup);
-        }
-
-        m_popup = nullptr;
-    }
-
-    m_menuOpen = false;
     redraw();
 }
 

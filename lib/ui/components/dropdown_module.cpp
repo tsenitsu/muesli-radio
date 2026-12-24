@@ -66,6 +66,7 @@ private:
 class DropdownButton : public visage::Frame {
 public:
     explicit DropdownButton(std::string_view text);
+    ~DropdownButton() override;
 
     auto text(std::string_view text) -> void;
     auto items(std::vector<MenuItem>&& items) -> void;
@@ -78,7 +79,6 @@ public:
 
     auto popupSelected(unsigned int id, std::string_view label) -> void;
     auto closePopup() -> void;
-    auto reset() -> void;
 
     auto draw(visage::Canvas& canvas) -> void override;
     auto mouseEnter(const visage::MouseEvent&) -> void override;
@@ -90,7 +90,6 @@ private:
     static constexpr auto LIST_MARGIN { 10.f };
 
     std::string m_text;
-    std::string m_defaultText;
     std::function<bool(unsigned int, std::string_view)> m_onSelection;
     std::function<std::vector<MenuItem>()> m_onMenuOpen;
     std::vector<MenuItem> m_items;

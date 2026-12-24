@@ -180,7 +180,7 @@ SettingsDialog::SettingsDialogImplementation::SettingsDialogImplementation()
     m_loopbackToggle { "", "\xE2\x9C\x93" },
     m_selectFolderButton { "Select" },
     m_onApply { nullptr },
-    m_titleBar { "Settings", colors::BackgroundColor },
+    m_titleBar { "Settings" },
     m_pageList { std::vector<std::string> { "Audio", "Recording" }, LIST_TOP_INSET },
     m_audioPage {},
     m_recordingPage {},

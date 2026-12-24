@@ -17,25 +17,25 @@ public:
     auto configureRecordingToggle(std::function<bool(bool)> onToggle) const -> void;
     // Called when the window closes
     auto configureHide(std::function<void()> onHide) const -> void;
-    auto configureMeters(unsigned int inputs, unsigned int outputs, std::function<std::span<const float>()> onTimerCallbackInput, std::function<std::span<const float>()> onTimerCallbackOutput) const -> void;
+    // Calls onMeter at each frame, while the window runs, for the peaks of each strip's channels, in the order the strips were added
+    auto configureMeters(std::function<std::span<const std::span<const float>>()> onMeter) const -> void;
     // Calls onTimer every interval on the UI thread, while the window runs
     auto configurePolling(std::chrono::milliseconds interval, std::function<void()> onTimer) const -> void;
     // Turns the recording toggle on or off without calling its callback, e.g. once a recording stopped by itself
     auto updateRecordingToggle(bool isOn) const -> void;
 
-    auto addInputRow(std::string_view inputName, std::function<void(std::string)> onTextChange,
+    // The mixer's strips, each on the right of the ones added before
+    auto addInputStrip(std::string_view inputName, std::function<void(std::string)> onTextChange,
         std::function<std::vector<MenuItem>()> onInputMenuOpen, std::function<bool(unsigned int, std::string_view)> onInputSelection,
         std::function<std::vector<MenuItem>()> onOutputMenuOpen, std::function<bool(unsigned int, std::string_view)> onOutputSelection) const -> void;
-    auto addOutputRow(std::string_view outputName, std::function<void(std::string)> onTextChange,
+    auto addOutputStrip(std::string_view outputName, std::function<void(std::string)> onTextChange,
             std::function<std::vector<MenuItem>()> onOutputMenuOpen, std::function<bool(unsigned int, std::string_view)> onOutputSelection) const -> void;
+    auto clearMixer() const -> void;
 
     auto enableControls(bool enabled, bool allowRecordingButton = false) const -> void;
     // The recording toggle alone, e.g. while the settings are open
     auto enableRecordingToggle(bool enabled) const -> void;
     auto postToast(std::string_view message) const -> void;
-    auto clearInputs() const -> void;
-    auto clearOutputs() const -> void;
-    auto clearMeters() const -> void;
 
 private:
     // Pimpl is required here due to an MSVC bug where

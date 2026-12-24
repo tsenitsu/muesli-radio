@@ -8,6 +8,8 @@ add_library(components
         toggle_button.cpp
         toast_popup.cpp
         level_meter.cpp
+        channel_strip.cpp
+        mixer.cpp
         button.cpp
         folder_picker.cpp
         list_box.cpp
@@ -30,6 +32,8 @@ target_sources(components
         toggle_button_module.cpp
         toast_popup_module.cpp
         level_meter_module.cpp
+        channel_strip_module.cpp
+        mixer_module.cpp
         button_module.cpp
         folder_picker_module.cpp
         list_box_module.cpp

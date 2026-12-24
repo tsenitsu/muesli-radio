@@ -20,4 +20,9 @@ export VISAGE_THEME_COLOR(DropDownSelection, 0xff3a4b6e);
 export VISAGE_THEME_COLOR(ComponentDisabledText, 0xff555a6b);
 export VISAGE_THEME_COLOR(DropDownDisabledChevron, 0xff444957);
 
+export VISAGE_THEME_COLOR(MeterTrack, 0xff0d0f11);
+export VISAGE_THEME_COLOR(MeterScale, 0xffaeb6c8);
+export VISAGE_THEME_COLOR(MeterBar, 0xff8db0f0);
+export VISAGE_THEME_COLOR(MeterClip, 0xffe63333);
+
 }
