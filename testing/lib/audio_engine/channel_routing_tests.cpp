@@ -124,8 +124,8 @@ TEST(ChannelRouting, makeRoutingList) {
         EXPECT_EQ(*expectedRoutingList[i], *routingList[i]);
 
     expectedRoutingList.clear();
-    expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 0 }).value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
+    expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 0 }).value());
 
     routingList = audio_mixer::makeRoutingList(1);
 
@@ -134,12 +134,12 @@ TEST(ChannelRouting, makeRoutingList) {
         EXPECT_EQ(*expectedRoutingList[i], *routingList[i]);
 
     expectedRoutingList.clear();
+    expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 0 }).value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 1 }).value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 2 }).value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 0 }, audio_mixer::Routing_t { 1 }).value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 1 }, audio_mixer::Routing_t { 2 }).value());
-    expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
 
     routingList = audio_mixer::makeRoutingList(3);
 
@@ -148,6 +148,7 @@ TEST(ChannelRouting, makeRoutingList) {
         EXPECT_EQ(*expectedRoutingList[i], *routingList[i]);
 
     expectedRoutingList.clear();
+    expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 0 }).value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 1 }).value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 2 }).value());
@@ -155,7 +156,6 @@ TEST(ChannelRouting, makeRoutingList) {
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 0 }, audio_mixer::Routing_t { 1 }).value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 1 }, audio_mixer::Routing_t { 2 }).value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 2 }, audio_mixer::Routing_t { 3 }).value());
-    expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
 
     routingList = audio_mixer::makeRoutingList(4);
 
@@ -165,7 +165,7 @@ TEST(ChannelRouting, makeRoutingList) {
 }
 
 TEST(ChannelRouting, makeStereoRoutingList) {
-    auto routingList { audio_mixer::makeRoutingList(0) };
+    auto routingList { audio_mixer::makeStereoRoutingList(0) };
 
     std::vector<std::unique_ptr<audio_mixer::ChannelRouting>> expectedRoutingList {};
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
@@ -184,8 +184,8 @@ TEST(ChannelRouting, makeStereoRoutingList) {
         EXPECT_EQ(*expectedRoutingList[i], *routingList[i]);
 
     expectedRoutingList.clear();
-    expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 0 }, audio_mixer::Routing_t { 1 }).value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
+    expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 0 }, audio_mixer::Routing_t { 1 }).value());
 
     routingList = audio_mixer::makeStereoRoutingList(3);
 
@@ -194,9 +194,9 @@ TEST(ChannelRouting, makeStereoRoutingList) {
         EXPECT_EQ(*expectedRoutingList[i], *routingList[i]);
 
     expectedRoutingList.clear();
+    expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 0 }, audio_mixer::Routing_t { 1 }).value());
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 2 }, audio_mixer::Routing_t { 3 }).value());
-    expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
 
     routingList = audio_mixer::makeStereoRoutingList(4);
 

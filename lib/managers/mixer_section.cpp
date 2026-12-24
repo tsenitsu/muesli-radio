@@ -79,7 +79,7 @@ auto MixerSection::addInputRows() -> void {
                 const auto& toRouting {
                     m_inputRowStates[i].toRoutingIndex.has_value()
                         ? *m_outputRoutingList[m_inputRowStates[i].toRoutingIndex.value()]
-                        : *m_outputRoutingList.back()
+                        : *m_outputRoutingList.front()
                 };
                 m_appController.inputChannelRouting(
                     std::make_pair(*m_inputRoutingList[id], toRouting),

@@ -58,39 +58,34 @@ auto makeChannelRouting(const std::optional<Routing_t>& leftMono, const std::opt
 }
 
 auto makeRoutingList(const Routing_t numberOfChannels) -> std::vector<std::unique_ptr<ChannelRouting>> {
-    std::vector<std::unique_ptr<ChannelRouting>> routingList(numberOfChannels * 2);
+    std::vector<std::unique_ptr<ChannelRouting>> routingList;
+    routingList.reserve(numberOfChannels * 2);
 
-    for (auto channel { Routing_t { 0 } }; channel < numberOfChannels; ++channel) {
-        routingList[channel] = makeChannelRouting(channel).value();
-        routingList[numberOfChannels + channel] = makeChannelRouting(channel, static_cast<Routing_t>(channel + 1)).value();
+    routingList.push_back(makeChannelRouting().value()); // "No audio"
+
+    for (Routing_t channel { 0 }; channel < numberOfChannels; ++channel) {
+        routingList.push_back(makeChannelRouting(channel).value());
     }
 
-    if (numberOfChannels > 0) {
-        // Replace the last invalid value (e.g. 3/4 if the number of channels is 4) with "No audio"
-        *std::ranges::rbegin(routingList) = makeChannelRouting().value();
-    } else {
-        routingList.emplace_back(makeChannelRouting().value());
+    for (Routing_t right { 1 }; right < numberOfChannels; ++right) {
+        routingList.push_back(makeChannelRouting(static_cast<Routing_t>(right - 1), right).value());
     }
 
     return routingList;
 }
 
 auto makeStereoRoutingList(const Routing_t numberOfChannels) -> std::vector<std::unique_ptr<ChannelRouting>> {
-    auto fullList = makeRoutingList(numberOfChannels);
+    std::vector<std::unique_ptr<ChannelRouting>> routingList;
+    routingList.reserve(numberOfChannels / 2 + 1);
 
-    std::vector<std::unique_ptr<ChannelRouting>> result;
-    result.reserve(numberOfChannels / 2 + 1);
+    routingList.push_back(makeChannelRouting().value()); // "No audio"
 
-    // Stereo pairs live at [numberOfChannels, 2*numberOfChannels).
-    // Step by 2 to keep only non-overlapping pairs (0/1, 2/3, …).
-    // Guard: ch+1 < numberOfChannels skips the last slot when it was
-    // already replaced by "No audio" (e.g. n=1 → "0/1" → "No audio").
-    for (Routing_t ch { 0 }; ch + 1 < numberOfChannels; ch += 2) {
-        result.push_back(std::move(fullList[numberOfChannels + ch]));
+    // Only the pairs that don't overlap: 0/1, 2/3 and so on
+    for (Routing_t right { 1 }; right < numberOfChannels; right += 2) {
+        routingList.push_back(makeChannelRouting(static_cast<Routing_t>(right - 1), right).value());
     }
 
-    result.push_back(std::move(fullList.back())); // "No audio"
-    return result;
+    return routingList;
 }
 
 auto toString(const ChannelRouting& channelRouting) -> std::string {
