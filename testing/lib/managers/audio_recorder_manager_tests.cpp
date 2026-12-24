@@ -24,7 +24,7 @@ constexpr ae::audio_device::SampleRate_t kSampleRate { 48000 };
 // The ring of a recording holds that much audio
 constexpr double kRingSeconds { 4.0 };
 // What input channel 0 records to: a file named after its mixer channel
-constexpr std::string_view kInputFile { "Input channel 0.wav" };
+constexpr std::string_view kInputFile { "Input 0.wav" };
 
 class TemporaryDirectory final {
 public:
@@ -125,7 +125,7 @@ TEST_F(AudioRecorderManagerTest, refusesToRecordWhenNothingIsRouted) {
 // Only a routed strip gets a file: one with no routing may share its name
 TEST_F(AudioRecorderManagerTest, unroutedStripsMayShareAName) {
     routeInputChannel();
-    m_audioEngineManager->inputChannelName("Input channel 0", 1).get();
+    m_audioEngineManager->inputChannelName("Input 0", 1).get();
 
     ASSERT_TRUE(startRecording(m_directory.path()).has_value());
     m_audioRecorderManager->stopRecording().get();

@@ -383,13 +383,13 @@ TEST_F(AudioMixerTest, reset) {
 
     m_audioMixerMock.reset();
 
-    EXPECT_EQ(m_audioMixerMock.inputName(0), "Input channel 0");
+    EXPECT_EQ(m_audioMixerMock.inputName(0), "Input 0");
     EXPECT_EQ(m_audioMixerMock.inputGain(0), 1);
     EXPECT_EQ(m_audioMixerMock.inputRouting(0), (std::make_pair(audio_mixer::ChannelRouting {}, audio_mixer::ChannelRouting {})));
     // No effect left: slot 0 is free again
     EXPECT_EQ(m_audioMixerMock.insertInputEffect(makeTestEffect(1, 0), 0), (std::expected<std::size_t, std::string> { 0 }));
 
-    EXPECT_EQ(m_audioMixerMock.outputName(2), "Output channel 2");
+    EXPECT_EQ(m_audioMixerMock.outputName(2), "Output 2");
     EXPECT_EQ(m_audioMixerMock.outputGain(2), 1);
     EXPECT_EQ(m_audioMixerMock.outputRouting(2), audio_mixer::ChannelRouting {});
     EXPECT_EQ(m_audioMixerMock.insertOutputEffect(makeTestEffect(1, 0), 2), (std::expected<std::size_t, std::string> { 0 }));

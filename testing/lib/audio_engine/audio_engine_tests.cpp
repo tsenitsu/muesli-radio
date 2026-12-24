@@ -247,13 +247,13 @@ TEST_F(AudioEngineTest, startStream) {
     EXPECT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, 2048, 44100), (std::expected<void, std::string> {}));
 
     for (audio_device::ChannelCount_t channel { 0 }; channel < inputChannels; ++channel) {
-        const std::string& inputChannelName { std::format ("Input channel {}", channel) };
+        const std::string& inputChannelName { std::format ("Input {}", channel) };
         EXPECT_EQ(m_audioEngineMock.m_audioMixer->inputName(channel), inputChannelName);
     }
 
     // Output channels are stereo, so we have to divide by 2
     for (audio_device::ChannelCount_t channel { 0 }; channel < outputChannels / 2; ++channel) {
-        const std::string& outputChannelName { std::format ("Output channel {}", channel) };
+        const std::string& outputChannelName { std::format ("Output {}", channel) };
         EXPECT_EQ(m_audioEngineMock.m_audioMixer->outputName(channel), outputChannelName);
     }
 
@@ -985,7 +985,7 @@ TEST_F(AudioEngineTest, mixerOutlivesStreams) {
     ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, 2048, 48000), (std::expected<void, std::string> {}));
 
     EXPECT_EQ(m_audioEngineMock.audioMixer().get(), mixer);
-    EXPECT_EQ(m_audioEngineMock.audioMixer()->inputName(0), "Input channel 0");
+    EXPECT_EQ(m_audioEngineMock.audioMixer()->inputName(0), "Input 0");
     EXPECT_FLOAT_EQ(m_audioEngineMock.audioMixer()->inputGain(0), 1.0f);
     // Its effect is gone: slot 0 is free again
     EXPECT_EQ(m_audioEngineMock.audioMixer()->insertInputEffect(std::make_unique<ScaleEffect>(2.0f), 0), (std::expected<std::size_t, std::string> { 0 }));

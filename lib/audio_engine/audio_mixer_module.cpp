@@ -26,11 +26,11 @@ public:
     // Every channel back to how the constructor made it: its default name, unity gain, no routing and no effect
     auto reset() -> void {
         for (audio_device::ChannelCount_t channel { 0 }; channel < m_inputChannels.size(); ++channel) {
-            m_inputChannels[channel]->reset(std::format("Input channel {}", channel));
+            m_inputChannels[channel]->reset(std::format("Input {}", channel));
         }
 
         for (audio_device::ChannelCount_t channel { 0 }; channel < m_outputChannels.size(); ++channel) {
-            m_outputChannels[channel]->reset(std::format("Output channel {}", channel));
+            m_outputChannels[channel]->reset(std::format("Output {}", channel));
         }
     }
 
