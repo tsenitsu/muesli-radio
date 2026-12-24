@@ -318,17 +318,16 @@ auto AudioEngine::processInput(const audio_buffer::AudioBuffer<float>& buffer) c
 
 auto AudioEngine::processOutput(audio_buffer::AudioBuffer<float>& buffer) const -> void {
     const auto outputChannels { buffer.numberOfChannels() - m_firstOutputChannel };
+    std::bitset<MAX_OUTPUT_CHANNELS> routedChannels {};
+
     // Output mixer is always stereo
     for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < outputChannels / 2; ++channel) {
         const auto outputRouting { m_audioMixer->outputRouting(channel) };
 
-        if (not outputRouting.isMono() and not outputRouting.isStereo()) {
-            // A mixer channel is stereo, so if we don't have a routing for a stereo channel,
-            // we clear channel and next channel
-            buffer.clear(m_firstOutputChannel + channel * 2);
-            buffer.clear(m_firstOutputChannel + (channel * 2) + 1);
+        if (not outputRouting.isStereo() or outputRouting.m_right.value() >= outputChannels)
             continue;
-        }
+
+        routedChannels.set(outputRouting.m_leftMono.value()).set(outputRouting.m_right.value());
 
         // Input routing is same as output for output channels, checking output.
         auto outputBufferView { buffer.view(outputRouting.m_leftMono.value(), outputRouting.m_right, m_firstOutputChannel) };
@@ -337,6 +336,12 @@ auto AudioEngine::processOutput(audio_buffer::AudioBuffer<float>& buffer) const 
         m_audioMixer->processOutput(outputBufferView,
             outputBufferView,
             channel);
+    }
+
+    // What no strip is routed to stays silent
+    for (auto channel { audio_device::ChannelCount_t { 0 } }; channel < outputChannels; ++channel) {
+        if (not routedChannels.test(channel))
+            buffer.clear(m_firstOutputChannel + channel);
     }
 }
 

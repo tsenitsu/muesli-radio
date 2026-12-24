@@ -864,6 +864,38 @@ TEST_F(AudioEngineTest, inputRoutingStaysAmongInputChannels) {
     EXPECT_TRUE(std::ranges::all_of(outputBuffer->view(1).m_leftMono, [] (const float sample) { return sample == 0.5f; }));
 }
 
+// An output strip takes any pair of the device's channels, whatever its number: only a pair that no strip takes is silent
+TEST_F(AudioEngineTest, outputStripsTakeAnyPair) {
+    allowDeviceCalls(m_audioEngineMock);
+
+    m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
+    m_audioEngineMock.m_audioDevices.push_back(audio_device::makeAudioDevice(test_helpers::makeDeviceId(2), "output", false,
+        audio_device::AudioDeviceType::Output, std::vector { audio_device::NativeDataFormat { 0, audio_format::AudioFormat::Float32, 4, 4, 44100, 44100 } }).value());
+
+    constexpr auto BLOCK_LENGTH { audio_stream_params::BufferLength_t { 1024 } };
+    ASSERT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, BLOCK_LENGTH, 44100), (std::expected<void, std::string> {}));
+
+    // Both pairs get audio. Output strip 0 takes the second one, and output strip 1 none
+    const auto& mixer { m_audioEngineMock.audioMixer() };
+    const audio_mixer::ChannelRouting input { audio_mixer::Routing_t { 0 } };
+    const audio_mixer::ChannelRouting firstPair { audio_mixer::Routing_t { 0 }, audio_mixer::Routing_t { 1 } };
+    const audio_mixer::ChannelRouting secondPair { audio_mixer::Routing_t { 2 }, audio_mixer::Routing_t { 3 } };
+
+    mixer->inputRouting(std::make_pair(input, firstPair), 0);
+    mixer->inputRouting(std::make_pair(input, secondPair), 1);
+    mixer->outputRouting(secondPair, 0);
+
+    const auto inputBuffer { audio_buffer::makeAudioBuffer<float>(2, BLOCK_LENGTH) };
+    const auto outputBuffer { audio_buffer::makeAudioBuffer<float>(4, BLOCK_LENGTH) };
+    std::ranges::fill(inputBuffer->view(0).m_leftMono, 0.5f);
+
+    m_audioEngineMock.process(*inputBuffer, *outputBuffer);
+
+    std::array<float, 4> levels {};
+    m_audioEngineMock.outputLevels(levels);
+    EXPECT_EQ(levels, (std::array { 0.0f, 0.0f, 0.5f, 0.5f }));
+}
+
 // The rings were connected to the channels of the previous stream, which the new one may not have
 TEST_F(AudioEngineTest, streamChangeDisconnects) {
     allowDeviceCalls(m_audioEngineMock);
