@@ -25,19 +25,21 @@ constexpr std::string_view NO_SELECTION { "..." };
 constexpr float TITLE_H { 30.f };
 constexpr float LIST_W { 200.f };
 constexpr float PADDING { 20.f };
-constexpr float GAP { 10.f };
-constexpr float ROW_H { 35.f };
+// The sizes and positions of a page's rows are multiples of 4: at any multiple of 25% these are whole pixels, which makes all
+// the rows look the same
+constexpr float GAP { 8.f };
+constexpr float ROW_H { 36.f };
 constexpr float ROW_PITCH { ROW_H + GAP };
 constexpr float LABEL_W { 160.f };
 constexpr float LABEL_H { 25.f };
-constexpr float CHECKBOX_SIZE { 22.f };
+constexpr float CHECKBOX_SIZE { 24.f };
 constexpr float BUTTON_W { 120.f };
 constexpr float CHECKBOX_LABEL_GAP { 6.f };
 constexpr float LOOPBACK_LABEL_W { 75.f };
 // On the audio page, the loopback toggle's row, as tall as a label, above the output device dropdown: further from the input
 // device dropdown than from the output device one, which it belongs to
 constexpr float LOOPBACK_Y { (2.f * ROW_PITCH) + ROW_H + PADDING };
-constexpr float OUTPUT_DEVICE_Y { LOOPBACK_Y + LABEL_H + 5.f };
+constexpr float OUTPUT_DEVICE_Y { LOOPBACK_Y + LABEL_H + 7.f };
 // The output device list shows this many devices, and the buffer length list this many lengths, the engine's five: both
 // scroll through any others
 constexpr float VISIBLE_DEVICE_ROWS { 6.f };
@@ -53,7 +55,7 @@ constexpr float DIALOG_H { TITLE_H + PADDING
 constexpr float MAX_SCREEN_SHARE { 95.f };
 // The smallest size where nothing overlaps: names get shorter, and the lists show fewer rows
 constexpr float MIN_DIALOG_W { 700.f };
-constexpr float MIN_DIALOG_H { 380.f };
+constexpr float MIN_DIALOG_H { 384.f };
 // On macOS the window's own buttons sit at the top left, over the list: its rows start below them
 #if defined(__APPLE__)
 constexpr float LIST_TOP_INSET { TITLE_H };

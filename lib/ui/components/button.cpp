@@ -30,7 +30,8 @@ auto Button::onClick(std::function<void()> callback) -> void {
 }
 
 auto Button::draw(visage::Canvas& canvas) -> void {
-    const float w { width() };
+    using namespace visage::dimension;
+
     const float h { height() };
 
     if (!m_isEnabled) {
@@ -43,7 +44,8 @@ auto Button::draw(visage::Canvas& canvas) -> void {
         canvas.setColor(colors::ComponentBackground);
     }
 
-    canvas.roundedRectangle(0, 0, w, h, 4.f);
+    // The whole frame in pixels: its width() and height() can end between two, where the outline would be blurred or cut
+    canvas.roundedRectangle(0, 0, 100_vw, 100_vh, 4.f);
 
     if (!m_isEnabled) {
         canvas.setColor(colors::ComponentBorderDisabled);
@@ -51,7 +53,7 @@ auto Button::draw(visage::Canvas& canvas) -> void {
         canvas.setColor(m_isPressed ? colors::DropDownBorderOpen : colors::ComponentBorder);
     }
 
-    canvas.roundedRectangleBorder(0, 0, w, h, 4.f, 1.f);
+    canvas.roundedRectangleBorder(0, 0, 100_vw, 100_vh, 4.f, 1.f);
 
     if (!m_isEnabled) {
         canvas.setColor(colors::ComponentDisabledText);

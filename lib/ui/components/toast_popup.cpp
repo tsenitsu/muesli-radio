@@ -44,6 +44,8 @@ auto ToastPopup::timerCallback() -> void {
 }
 
 auto ToastPopup::draw(visage::Canvas& canvas) -> void {
+    using namespace visage::dimension;
+
     const float w { width() };
     const float h { height() };
     // Below the progress bar: the glyph and the message are sized and centred in it, as a button's label is in the button
@@ -53,10 +55,11 @@ auto ToastPopup::draw(visage::Canvas& canvas) -> void {
 
     // 1. Draw Background & Border
     canvas.setColor(m_isHovered ? colors::ComponentBackgroundHover : colors::ComponentBackground);
-    canvas.roundedRectangle(0, 0, w, h, 4.f);
+    // The whole frame in pixels: its width() and height() can end between two, where the outline would be blurred or cut
+    canvas.roundedRectangle(0, 0, 100_vw, 100_vh, 4.f);
 
     canvas.setColor(colors::ComponentBorder);
-    canvas.roundedRectangleBorder(0, 0, w, h, 4.f, 1.f);
+    canvas.roundedRectangleBorder(0, 0, 100_vw, 100_vh, 4.f, 1.f);
 
     // 2. Draw Progress Bar
     canvas.setColor(visage::Color(1.0f, 1.0f, 1.0f, 1.0f));

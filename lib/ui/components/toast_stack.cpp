@@ -10,7 +10,7 @@ namespace {
 
 // Below a message's progress bar: as tall as the windows' buttons, which a message sits next to or above. A message sizes its
 // text from it, as a button does from its height, so the text matches too
-constexpr float TOAST_H { 35.f };
+constexpr float TOAST_H { 36.f };
 constexpr float TOAST_FRAME_H { TOAST_H + ToastPopup::BAR_H };
 constexpr float GAP { 10.f };
 constexpr int DURATION_MS { 5000 };

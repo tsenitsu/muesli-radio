@@ -236,14 +236,17 @@ auto DropdownButton::reset() -> void {
 }
 
 auto DropdownButton::draw(visage::Canvas& canvas) -> void {
+    using namespace visage::dimension;
+
     const float w { width() };
     const float h { height() };
 
     canvas.setColor(m_enabled ? (m_hovered ? colors::ComponentBackgroundHover : colors::ComponentBackground) : colors::ComponentBackgroundDisabled);
-    canvas.roundedRectangle(0, 0, w, h, 4.f);
+    // The whole frame in pixels: its width() and height() can end between two, where the outline would be blurred or cut
+    canvas.roundedRectangle(0, 0, 100_vw, 100_vh, 4.f);
 
     canvas.setColor(m_enabled ? (m_menuOpen ? colors::DropDownBorderOpen : colors::ComponentBorder) : colors::ComponentBorderDisabled);
-    canvas.roundedRectangleBorder(0, 0, w, h, 4.f, 1.f);
+    canvas.roundedRectangleBorder(0, 0, 100_vw, 100_vh, 4.f, 1.f);
 
     canvas.setColor(m_enabled ? colors::ComponentTextPrimary : colors::ComponentDisabledText);
 

@@ -11,7 +11,7 @@ export VISAGE_THEME_COLOR(DarkBackgroundColor, 0xff212529);
 export VISAGE_THEME_COLOR(ComponentBackground, 0xff2a2f3d);
 export VISAGE_THEME_COLOR(ComponentBackgroundDisabled, 0xff1a1d26);
 export VISAGE_THEME_COLOR(ComponentBackgroundHover, 0xff323848);
-export VISAGE_THEME_COLOR(ComponentBorder, 0xff3a3f50);
+export VISAGE_THEME_COLOR(ComponentBorder, 0xff4d546b);
 export VISAGE_THEME_COLOR(DropDownBorderOpen, 0xff5b80cc);
 export VISAGE_THEME_COLOR(ComponentBorderDisabled, 0xff2a2f3d);
 export VISAGE_THEME_COLOR(ComponentTextPrimary, 0xfff0f2f8);
