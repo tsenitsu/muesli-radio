@@ -1050,6 +1050,22 @@ TEST_F(AudioEngineTest, levelsFillTheirSpan) {
     EXPECT_FLOAT_EQ(outputLevels.back(), -1.0f);
 }
 
+// A level tells how far from zero the samples went, also when they went further on the negative side
+TEST_F(AudioEngineTest, levelsTakeTheLargerPeak) {
+    m_audioEngineMock.m_inputAudioStats[0]->min(-0.8f);
+    m_audioEngineMock.m_inputAudioStats[0]->max(0.4f);
+    m_audioEngineMock.m_outputAudioStats[0]->min(-0.8f);
+    m_audioEngineMock.m_outputAudioStats[0]->max(0.4f);
+
+    std::array inputLevels { 0.0f };
+    m_audioEngineMock.inputLevels(inputLevels);
+    EXPECT_FLOAT_EQ(inputLevels[0], 0.8f);
+
+    std::array outputLevels { 0.0f };
+    m_audioEngineMock.outputLevels(outputLevels);
+    EXPECT_FLOAT_EQ(outputLevels[0], 0.8f);
+}
+
 // A stream starts the levels over
 TEST_F(AudioEngineTest, levelsStartOverWithEachStream) {
     allowDeviceCalls(m_audioEngineMock);

@@ -93,7 +93,7 @@ public:
     [[nodiscard]] static auto allowedSampleRates() -> const auto& { return m_allowedSampleRates; }
     [[nodiscard]] static auto allowedBufferLengths() -> const auto& { return m_allowedBufferLengths; }
 
-    // A level for each channel of the stream, as many as the span holds
+    // A level for each channel of the stream, the peak of its last block, as many as the span holds
     auto inputLevels(std::span<float> inputLevels) const -> void;
     auto outputLevels(std::span<float> outputLevels) const -> void;
 

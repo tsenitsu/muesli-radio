@@ -33,6 +33,11 @@ auto deviceChannels(const audio_device::AudioDevice& device) -> audio_device::Ch
     return channels == audio_device::ANY_CHANNEL_COUNT ? maxChannels(device.m_type) : channels;
 }
 
+// How far from zero the samples went, to either side
+auto peak(const audio_buffer::AudioStats<float>& stats) -> float {
+    return std::max(-stats.min(), stats.max());
+}
+
 }
 
 AudioEngine::AudioEngine(const audio_library_wrapper::LogCallback& logCallback,
@@ -192,13 +197,13 @@ auto AudioEngine::disconnect(const std::size_t connection) -> void {
 auto AudioEngine::inputLevels(std::span<float> inputLevels) const -> void {
     // As many as the span holds: there are levels for every channel a stream can take
     for (auto&& [level, stats] : std::views::zip(inputLevels, m_inputAudioStats)) {
-        level = stats->max();
+        level = peak(*stats);
     }
 }
 
 auto AudioEngine::outputLevels(std::span<float> outputLevels) const -> void {
     for (auto&& [level, stats] : std::views::zip(outputLevels, m_outputAudioStats)) {
-        level = stats->max();
+        level = peak(*stats);
     }
 }
 
