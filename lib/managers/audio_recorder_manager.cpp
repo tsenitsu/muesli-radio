@@ -1,5 +1,7 @@
 module audio_recorder_manager;
 
+import utils;
+
 namespace ae = audio_engine;
 namespace ats = async_task_scheduler;
 
@@ -89,13 +91,16 @@ auto AudioRecorderManager::beginRecording(const ae::audio_format::AudioFormat fo
     const auto inputChannelCount { audioStreamParams.inputChannelCount() };
     const auto outputChannelCount { audioStreamParams.outputChannelCount() };
 
-    auto inputRecorderResult { makeInputRecorder(inputChannelCount, sampleRate, format, path) };
+    // One for all the files of the recording
+    const auto timestamp { utils::fileNameTimestamp(std::chrono::system_clock::now()) };
+
+    auto inputRecorderResult { makeInputRecorder(inputChannelCount, sampleRate, format, path, timestamp) };
 
     if (not inputRecorderResult.has_value()) {
         return std::unexpected { std::move(inputRecorderResult).error() };
     }
 
-    auto outputRecorderResult { makeOutputRecorder(outputChannelCount, sampleRate, format, path) };
+    auto outputRecorderResult { makeOutputRecorder(outputChannelCount, sampleRate, format, path, timestamp) };
 
     if (not outputRecorderResult.has_value()) {
         return std::unexpected { std::move(outputRecorderResult).error() };
@@ -177,7 +182,8 @@ auto AudioRecorderManager::readRecordingEvents() -> event_flags::Events {
 auto AudioRecorderManager::makeInputRecorder(const ae::audio_device::ChannelCount_t channelCount,
                                              const ae::audio_device::SampleRate_t sampleRate,
                                              const ae::audio_format::AudioFormat format,
-                                             const std::filesystem::path& path) const
+                                             const std::filesystem::path& path,
+                                             const std::string_view timestamp) const
                 -> std::expected<std::unique_ptr<ae::audio_recorder::AudioRecorder>, std::string> {
     std::vector<ae::audio_mixer::ChannelRouting> routingList {};
     // Every name task is enqueued before the first one is waited for: the engine's thread runs them back to back
@@ -198,7 +204,7 @@ auto AudioRecorderManager::makeInputRecorder(const ae::audio_device::ChannelCoun
     std::vector<std::string> fileNames {};
 
     for (const auto& fileNameResult : fileNameResults) {
-        fileNames.push_back(fileNameResult.get());
+        fileNames.push_back(std::format("{}_{}", fileNameResult.get(), timestamp));
     }
 
     auto inputAudioRecorder { ae::audio_recorder::makeRoutedAudioRecorder(sampleRate, format, path, fileNames, routingList, channelCount) };
@@ -213,7 +219,8 @@ auto AudioRecorderManager::makeInputRecorder(const ae::audio_device::ChannelCoun
 auto AudioRecorderManager::makeOutputRecorder(const ae::audio_device::ChannelCount_t channelCount,
                                               const ae::audio_device::SampleRate_t sampleRate,
                                               const ae::audio_format::AudioFormat format,
-                                              const std::filesystem::path& path) const
+                                              const std::filesystem::path& path,
+                                              const std::string_view timestamp) const
                 -> std::expected<std::unique_ptr<ae::audio_recorder::AudioRecorder>, std::string> {
     std::vector<ae::audio_mixer::ChannelRouting> routingList {};
     // Every name task is enqueued before the first one is waited for: the engine's thread runs them back to back
@@ -228,7 +235,7 @@ auto AudioRecorderManager::makeOutputRecorder(const ae::audio_device::ChannelCou
     std::vector<std::string> fileNames {};
 
     for (const auto& fileNameResult : fileNameResults) {
-        fileNames.push_back(fileNameResult.get());
+        fileNames.push_back(std::format("{}_{}", fileNameResult.get(), timestamp));
     }
 
     auto outputAudioRecorder { ae::audio_recorder::makeRoutedAudioRecorder(sampleRate, format, path, fileNames, routingList, channelCount) };

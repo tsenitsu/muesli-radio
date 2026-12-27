@@ -19,4 +19,10 @@ export [[nodiscard]] auto systemClockToString(std::chrono::system_clock::time_po
     return std::format("{:%Y-%m-%d}{}{:%H:%M:%S}", seconds, separator, seconds);
 }
 
+// The UTC date and time of timeStamp for a file name: 2026-12-09T09-49-48Z, as ISO 8601 writes it, with dashes for the
+// colons file names can't hold. The names sort like the times
+export [[nodiscard]] auto fileNameTimestamp(std::chrono::system_clock::time_point timeStamp) -> std::string {
+    return std::format("{:%Y-%m-%dT%H-%M-%SZ}", std::chrono::floor<std::chrono::seconds>(timeStamp));
+}
+
 } // namespace utils

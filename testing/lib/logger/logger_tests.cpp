@@ -133,6 +133,12 @@ TEST(TimeUtils, systemClockToStringSortsLikeTheTime) {
     EXPECT_LT(utils::systemClockToString(sys_days { 2025y / December / 31d }), utils::systemClockToString(sys_days { 2026y / January / 1d }));
 }
 
+TEST(TimeUtils, fileNameTimestampHasNoColons) {
+    using namespace std::chrono;
+
+    EXPECT_EQ(utils::fileNameTimestamp(sys_days { 2026y / December / 9d } + 9h + 49min + 48s + 337ms), "2026-12-09T09-49-48Z");
+}
+
 TEST(Directories, userLogDirectoryIsAbsoluteAndNamedAfterTheApplication) {
     const auto directory { utils::userLogDirectory("muesli-radio") };
 

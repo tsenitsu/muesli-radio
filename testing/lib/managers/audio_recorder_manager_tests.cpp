@@ -23,8 +23,6 @@ constexpr unsigned int kLoggerThread { 2 };
 constexpr ae::audio_device::SampleRate_t kSampleRate { 48000 };
 // The ring of a recording holds that much audio
 constexpr double kRingSeconds { 4.0 };
-// What input channel 0 records to: a file named after its mixer channel
-constexpr std::string_view kInputFile { "Input 0.wav" };
 
 class TemporaryDirectory final {
 public:
@@ -52,6 +50,18 @@ private:
 
 auto hasEvent(const event_flags::Events events, const RecordingEvent event) -> bool {
     return RecordingEvents::contains(events, event);
+}
+
+// The files that the recordings into folder made, sorted by name
+auto recordedFiles(const std::filesystem::path& folder) -> std::vector<std::filesystem::path> {
+    std::vector<std::filesystem::path> files {};
+
+    for (const auto& entry : std::filesystem::directory_iterator { folder })
+        files.push_back(entry.path());
+
+    std::ranges::sort(files);
+
+    return files;
 }
 
 // The managers on a running stream from miniaudio's null input device, which needs no audio device or server. It runs in
@@ -82,6 +92,15 @@ protected:
     // Input channel 0 recorded alone, to a mono file
     auto routeInputChannel() const -> void {
         m_audioEngineManager->inputChannelRouting({ ae::audio_mixer::ChannelRouting { ae::audio_mixer::Routing_t { 0 } }, ae::audio_mixer::ChannelRouting {} }, 0);
+    }
+
+    // A stream with an output too, for the tests that need output strips: strip 0 is recorded, to a stereo file
+    auto startDuplexStream() const -> void {
+        const auto started { m_audioEngineManager->startStream(m_audioEngineManager->defaultInputAudioDeviceName().get().value(),
+            m_audioEngineManager->defaultOutputAudioDeviceName().get().value(), std::nullopt, 1024, kSampleRate).get() };
+        ASSERT_TRUE(started.has_value()) << started.error();
+
+        m_audioEngineManager->outputChannelRouting(ae::audio_mixer::ChannelRouting { ae::audio_mixer::Routing_t { 0 }, ae::audio_mixer::Routing_t { 1 } }, 0);
     }
 
     [[nodiscard]] auto startRecording(const std::filesystem::path& folder) const -> std::expected<void, std::string> {
@@ -119,7 +138,37 @@ protected:
 
 TEST_F(AudioRecorderManagerTest, refusesToRecordWhenNothingIsRouted) {
     EXPECT_FALSE(startRecording(m_directory.path()).has_value());
-    EXPECT_FALSE(std::filesystem::exists(m_directory.path() / kInputFile));
+    EXPECT_TRUE(recordedFiles(m_directory.path()).empty());
+}
+
+// The start of the recording is the same in the names of all its files, inputs and outputs
+TEST_F(AudioRecorderManagerTest, filesAreNamedAfterTheirStripAndTheStartOfTheRecording) {
+    startDuplexStream();
+    routeInputChannel();
+
+    ASSERT_TRUE(startRecording(m_directory.path()).has_value());
+    m_audioRecorderManager->stopRecording().get();
+
+    const auto files { recordedFiles(m_directory.path()) };
+    ASSERT_EQ(files.size(), 2u);
+
+    const auto inputFile { files[0].filename().string() };
+    ASSERT_TRUE(std::regex_match(inputFile, std::regex { R"(Input 0_\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.wav)" })) << inputFile;
+    EXPECT_EQ(files[1].filename().string(), "Output 0" + inputFile.substr(inputFile.find('_')));
+}
+
+TEST_F(AudioRecorderManagerTest, recordingAgainKeepsTheEarlierFiles) {
+    routeInputChannel();
+
+    ASSERT_TRUE(startRecording(m_directory.path()).has_value());
+    m_audioRecorderManager->stopRecording().get();
+
+    // The names tell the time to the second
+    std::this_thread::sleep_for(std::chrono::seconds { 1 });
+    ASSERT_TRUE(startRecording(m_directory.path()).has_value());
+    m_audioRecorderManager->stopRecording().get();
+
+    EXPECT_EQ(recordedFiles(m_directory.path()).size(), 2u);
 }
 
 // Only a routed strip gets a file: one with no routing may share its name
@@ -130,7 +179,7 @@ TEST_F(AudioRecorderManagerTest, unroutedStripsMayShareAName) {
     ASSERT_TRUE(startRecording(m_directory.path()).has_value());
     m_audioRecorderManager->stopRecording().get();
 
-    EXPECT_TRUE(std::filesystem::exists(m_directory.path() / kInputFile));
+    EXPECT_EQ(recordedFiles(m_directory.path()).size(), 1u);
 }
 
 TEST_F(AudioRecorderManagerTest, stoppingClosesTheFiles) {
@@ -140,8 +189,9 @@ TEST_F(AudioRecorderManagerTest, stoppingClosesTheFiles) {
     std::this_thread::sleep_for(std::chrono::milliseconds { 1500 });
     m_audioRecorderManager->stopRecording().get();
 
-    const auto file { m_directory.path() / kInputFile };
-    ASSERT_TRUE(std::filesystem::exists(file));
+    const auto files { recordedFiles(m_directory.path()) };
+    ASSERT_EQ(files.size(), 1u);
+    const auto& file { files[0] };
     const auto size { std::filesystem::file_size(file) };
     // More than a header
     EXPECT_GT(size, 4096u);
@@ -163,13 +213,14 @@ TEST_F(AudioRecorderManagerTest, startingAgainStopsTheRecordingInProgress) {
     std::this_thread::sleep_for(std::chrono::milliseconds { 1500 });
     ASSERT_TRUE(startRecording(second).has_value());
 
-    const auto firstSize { std::filesystem::file_size(first / kInputFile) };
+    const auto firstFile { recordedFiles(first).at(0) };
+    const auto firstSize { std::filesystem::file_size(firstFile) };
     EXPECT_GT(firstSize, 4096u);
 
     // The first recording is closed, while the second one records
     std::this_thread::sleep_for(std::chrono::milliseconds { 1500 });
-    EXPECT_EQ(std::filesystem::file_size(first / kInputFile), firstSize);
-    EXPECT_GT(std::filesystem::file_size(second / kInputFile), 4096u);
+    EXPECT_EQ(std::filesystem::file_size(firstFile), firstSize);
+    EXPECT_GT(std::filesystem::file_size(recordedFiles(second).at(0)), 4096u);
 
     m_audioRecorderManager->stopRecording().get();
 }
@@ -187,7 +238,7 @@ TEST_F(AudioRecorderManagerTest, framesDroppedTellsThatTheRingDroppedAudio) {
     m_audioRecorderManager->stopRecording().get();
     const std::chrono::duration<double> probeDuration { std::chrono::steady_clock::now() - probeStart };
     // Mono float frames: the header is negligible
-    const auto framesPerSecond { static_cast<double>(std::filesystem::file_size(probe / kInputFile)) / 4.0 / probeDuration.count() };
+    const auto framesPerSecond { static_cast<double>(std::filesystem::file_size(recordedFiles(probe).at(0))) / 4.0 / probeDuration.count() };
 
     if (framesPerSecond < 0.5 * kSampleRate) {
         GTEST_SKIP() << std::format("The null stream runs at {:.0f}% of real time here", 100.0 * framesPerSecond / kSampleRate);
@@ -213,7 +264,12 @@ namespace {
 
 auto fillUp(const std::filesystem::path& folder) -> void {
     std::filesystem::create_directories(folder);
-    std::filesystem::create_symlink("/dev/full", folder / kInputFile);
+
+    // Under the names a recording that starts over the next seconds would give the file of input channel 0
+    const auto now { std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()) };
+
+    for (auto second { 0 }; second < 10; ++second)
+        std::filesystem::create_symlink("/dev/full", folder / std::format("Input 0_{:%Y-%m-%dT%H-%M-%SZ}.wav", now + std::chrono::seconds { second }));
 }
 
 }

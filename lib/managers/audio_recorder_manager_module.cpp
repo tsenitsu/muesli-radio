@@ -37,7 +37,8 @@ public:
     AudioRecorderManager(ats::AsyncTaskScheduler& scheduler, unsigned int threadId, AudioEngineManager& audioEngineManager);
     ~AudioRecorderManager() override;
 
-    // Stops the recording in progress, if any, then records into path
+    // Stops the recording in progress, if any, then records into path. Each file is named after its strip and the time the
+    // recording started: Input 0_2026-12-09T09-49-48Z.wav
     [[nodiscard]] auto startRecording(ae::audio_format::AudioFormat format, const std::filesystem::path& path) -> ats::Result<std::expected<void, std::string>>;
     [[nodiscard]] auto stopRecording() -> ats::Result<void>;
 
@@ -56,7 +57,8 @@ private:
     [[nodiscard]] auto makeInputRecorder(ae::audio_device::ChannelCount_t channelCount,
                                          ae::audio_device::SampleRate_t sampleRate,
                                          ae::audio_format::AudioFormat format,
-                                         const std::filesystem::path& path) const
+                                         const std::filesystem::path& path,
+                                         std::string_view timestamp) const
                     -> std::expected<std::unique_ptr<ae::audio_recorder::AudioRecorder>, std::string>;
 
     // Used for both output and loopback streams; channelCount is the number of device channels.
@@ -64,7 +66,8 @@ private:
     [[nodiscard]] auto makeOutputRecorder(ae::audio_device::ChannelCount_t channelCount,
                                           ae::audio_device::SampleRate_t sampleRate,
                                           ae::audio_format::AudioFormat format,
-                                          const std::filesystem::path& path) const
+                                          const std::filesystem::path& path,
+                                          std::string_view timestamp) const
                     -> std::expected<std::unique_ptr<ae::audio_recorder::AudioRecorder>, std::string>;
 
     static constexpr std::chrono::milliseconds WRITE_INTERVAL { 500 };

@@ -110,10 +110,9 @@ auto FileLogger::prepareFile() -> std::expected<void, std::string> {
 }
 
 auto FileLogger::rotateFile() const -> std::expected<void, std::string> {
-    // muesli-radio.log becomes muesli-radio_2026-12-08T18-39-04Z.log: the UTC time as ISO 8601 writes it, with dashes for
-    // the colons file names can't hold, so the names sort like the times. deleteOldFiles() only looks at names made here
+    // muesli-radio.log becomes muesli-radio_2026-12-08T18-39-04Z.log. deleteOldFiles() only looks at names made here
     auto rotatedName { m_filePath.stem() };
-    rotatedName += utils::pathFromUtf8(std::format("_{:%Y-%m-%dT%H-%M-%SZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())));
+    rotatedName += utils::pathFromUtf8(std::format("_{}", utils::fileNameTimestamp(std::chrono::system_clock::now())));
     rotatedName += m_filePath.extension();
     const auto rotatedPath { m_filePath.parent_path() / rotatedName };
 
