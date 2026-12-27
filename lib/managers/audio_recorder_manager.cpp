@@ -226,9 +226,16 @@ auto AudioRecorderManager::makeOutputRecorder(const ae::audio_device::ChannelCou
     // Every name task is enqueued before the first one is waited for: the engine's thread runs them back to back
     std::vector<ats::Result<std::string>> fileNameResults {};
 
-    // Output audio is always stereo, so for each couple of channels we get 1 mixer channel
+    // Output audio is always stereo, so for each couple of channels we get 1 mixer channel. Only a routed one gets a file, so
+    // only those names must differ
     for (ae::audio_device::ChannelCount_t channel { 0 }; channel < channelCount / 2; ++channel) {
-        routingList.push_back(m_audioEngineManager.outputChannelRouting(channel));
+        const auto routing { m_audioEngineManager.outputChannelRouting(channel) };
+
+        if (not routing.isMono() and not routing.isStereo()) {
+            continue;
+        }
+
+        routingList.push_back(routing);
         fileNameResults.push_back(m_audioEngineManager.outputChannelName(channel));
     }
 

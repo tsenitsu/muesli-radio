@@ -182,6 +182,17 @@ TEST_F(AudioRecorderManagerTest, unroutedStripsMayShareAName) {
     EXPECT_EQ(recordedFiles(m_directory.path()).size(), 1u);
 }
 
+TEST_F(AudioRecorderManagerTest, unroutedOutputStripsMayShareAName) {
+    startDuplexStream();
+    m_audioEngineManager->outputChannelName("Output 0", 1).get();
+
+    const auto started { startRecording(m_directory.path()) };
+    ASSERT_TRUE(started.has_value()) << started.error();
+    m_audioRecorderManager->stopRecording().get();
+
+    EXPECT_EQ(recordedFiles(m_directory.path()).size(), 1u);
+}
+
 TEST_F(AudioRecorderManagerTest, stoppingClosesTheFiles) {
     routeInputChannel();
     ASSERT_TRUE(startRecording(m_directory.path()).has_value());
