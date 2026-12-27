@@ -68,6 +68,29 @@ TEST(ResumableTask, testDependency) {
     EXPECT_TRUE(thirdTask->done());
 }
 
+// Both the task it waits for, and the one that waits for it
+TEST(ResumableTask, movingKeepsDependencies) {
+    const auto firstTask { makeResumableTask(task3()) };
+    auto secondTask { task3() };
+    secondTask.dependency(*firstTask);
+    const auto thirdTask { makeResumableTask(task3()) };
+    thirdTask->dependency(secondTask);
+
+    const auto movedTask { makeResumableTask(std::move(secondTask)) };
+    EXPECT_FALSE(movedTask->areDependenciesMet());
+
+    while (not firstTask->done())
+        (*firstTask)();
+
+    EXPECT_TRUE(movedTask->areDependenciesMet());
+    EXPECT_FALSE(thirdTask->areDependenciesMet());
+
+    while (not movedTask->done())
+        (*movedTask)();
+
+    EXPECT_TRUE(thirdTask->areDependenciesMet());
+}
+
 // Do not use references otherwise, when the coroutine is resumed after suspension, there will be no value
 ResumableTask<std::string> makeString(std::string taskName, const int taskNumber) {
     co_await std::suspend_always {};

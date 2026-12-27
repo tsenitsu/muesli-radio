@@ -16,7 +16,7 @@ public:
     using promise_type = resumable_task_promise<Res>;
 
     explicit ResumableTask(std::coroutine_handle<promise_type> handle): m_handle { handle } {}
-    ResumableTask(ResumableTask&& other) noexcept :  m_handle { std::move(other.m_handle) } { other.m_handle = nullptr; }
+    ResumableTask(ResumableTask&& other) noexcept :  AsyncTask { std::move(other) }, m_handle { std::exchange(other.m_handle, nullptr) } {}
     ~ResumableTask() { if (m_handle) m_handle.destroy(); }
 
     ResumableTask(const ResumableTask& other) = delete;
