@@ -25,10 +25,10 @@ public:
     auto updateRecordingToggle(bool isOn) const -> void;
 
     // The mixer's strips, each on the right of the ones added before
-    auto addInputStrip(std::string_view inputName, std::function<void(std::string)> onTextChange,
+    auto addInputStrip(std::string_view inputName, std::function<bool(std::string)> onTextChange,
         std::function<std::vector<MenuItem>()> onInputMenuOpen, std::function<bool(unsigned int, std::string_view)> onInputSelection,
         std::function<std::vector<MenuItem>()> onOutputMenuOpen, std::function<bool(unsigned int, std::string_view)> onOutputSelection) const -> void;
-    auto addOutputStrip(std::string_view outputName, std::function<void(std::string)> onTextChange,
+    auto addOutputStrip(std::string_view outputName, std::function<bool(std::string)> onTextChange,
             std::function<std::vector<MenuItem>()> onOutputMenuOpen, std::function<bool(unsigned int, std::string_view)> onOutputSelection) const -> void;
     auto clearMixer() const -> void;
 

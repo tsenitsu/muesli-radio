@@ -15,7 +15,8 @@ export class ChannelStrip : public visage::Frame {
 public:
     static constexpr float WIDTH { 112.f };
 
-    ChannelStrip(visage::theme::ColorId backgroundColor, std::string_view name, std::function<void(std::string)> onNameChange);
+    // onNameChange returns whether the strip may take the name typed: if not, the last one comes back
+    ChannelStrip(visage::theme::ColorId backgroundColor, std::string_view name, std::function<bool(std::string)> onNameChange);
 
     // A list that routes the channel, under its label, in one of the two rows above the meter: 0 or 1. It starts on its first item
     auto addRouting(int row, std::string_view label, std::function<std::vector<MenuItem>()> onMenuOpen,

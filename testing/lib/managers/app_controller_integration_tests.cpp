@@ -37,3 +37,39 @@ TEST(AppController, failedOpenKeepsRunningDevices) {
     EXPECT_FALSE(appController.openDevices(streamSettings).has_value());
     EXPECT_TRUE(appController.areDevicesOpen());
 }
+
+TEST(AppController, refusesTheNameOfAnotherStrip) {
+    const auto scheduler { ats::makeAsyncTaskScheduler(NUMBER_OF_THREADS).value() };
+    const auto controller { makeAppController(*scheduler, ae::audio_driver::AudioDriver::Null) };
+    ASSERT_TRUE(controller.has_value()) << controller.error();
+    auto& appController { *controller.value() };
+
+    // miniaudio's null devices, which need no audio device or server
+    AudioStreamSettings streamSettings {};
+    streamSettings.m_inputDeviceName = appController.inputAudioDeviceSummaryList().value().at(0).m_deviceName;
+    streamSettings.m_bufferLength = 1024;
+    streamSettings.m_sampleRate = 48000;
+    ASSERT_TRUE(appController.openDevices(streamSettings).has_value());
+
+    // Free while no output is open
+    EXPECT_TRUE(appController.inputChannelName("Output 0", 0));
+
+    streamSettings.m_outputDeviceName = appController.outputAudioDeviceSummaryList().value().at(0).m_deviceName;
+    ASSERT_TRUE(appController.openDevices(streamSettings).has_value());
+
+    EXPECT_TRUE(appController.inputChannelName("Mic", 0));
+    EXPECT_FALSE(appController.inputChannelName("Mic", 1));
+    EXPECT_FALSE(appController.inputChannelName("mic", 1));
+    EXPECT_FALSE(appController.inputChannelName("Output 1", 1));
+    EXPECT_FALSE(appController.outputChannelName("Mic", 0));
+    EXPECT_FALSE(appController.outputChannelName("Output 1", 0));
+
+    // Refused, so they keep theirs
+    EXPECT_EQ(appController.inputChannelName(1), "Input 1");
+    EXPECT_EQ(appController.outputChannelName(0), "Output 0");
+
+    // A strip's own name isn't another's, whatever its case
+    EXPECT_TRUE(appController.inputChannelName("Mic", 0));
+    EXPECT_TRUE(appController.inputChannelName("MIC", 0));
+    EXPECT_EQ(appController.inputChannelName(0), "MIC");
+}

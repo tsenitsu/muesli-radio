@@ -83,10 +83,12 @@ public:
     // Reads the managers' events, reacts to them, and returns what it did, for the UI to show. From a timer of the UI
     [[nodiscard]] auto poll() -> Reaction;
 
+    // A strip records to a file named after it, so its name must be unique among those of the open devices: when another strip
+    // has channelName, the strip keeps its own, and the call returns false
     [[nodiscard]] auto inputChannelName(ae::audio_device::ChannelCount_t channel) -> std::string;
-                  auto inputChannelName(std::string channelName, ae::audio_device::ChannelCount_t channel) -> void;
+    [[nodiscard]] auto inputChannelName(std::string channelName, ae::audio_device::ChannelCount_t channel) -> bool;
     [[nodiscard]] auto outputChannelName(ae::audio_device::ChannelCount_t channel) -> std::string;
-                  auto outputChannelName(std::string channelName, ae::audio_device::ChannelCount_t channel) -> void;
+    [[nodiscard]] auto outputChannelName(std::string channelName, ae::audio_device::ChannelCount_t channel) -> bool;
 
     // The hot path, down to outputLevels(): the mixer's atomics and the levels, on the caller's thread
     auto inputChannelRouting(std::pair<ae::audio_mixer::ChannelRouting, ae::audio_mixer::ChannelRouting> routing,
@@ -98,6 +100,9 @@ public:
 private:
     // Runs the actions of reaction
     auto apply(const Reaction& reaction) -> void;
+
+    // Whether a strip of the open devices has channelName
+    [[nodiscard]] auto isChannelNameTaken(std::string_view channelName) -> bool;
 
     // Declared in this order, so that the recorder goes first, then the engine it records from, then the logger they log to
     std::unique_ptr<LoggerManager> m_loggerManager;

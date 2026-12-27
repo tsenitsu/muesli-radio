@@ -139,6 +139,15 @@ TEST(TimeUtils, fileNameTimestampHasNoColons) {
     EXPECT_EQ(utils::fileNameTimestamp(sys_days { 2026y / December / 9d } + 9h + 49min + 48s + 337ms), "2026-12-09T09-49-48Z");
 }
 
+TEST(FileUtils, isSameFileNameIgnoresTheCase) {
+    EXPECT_TRUE(utils::isSameFileName("Mic", "Mic"));
+    EXPECT_TRUE(utils::isSameFileName("Mic", "mIC"));
+    EXPECT_FALSE(utils::isSameFileName("Mic", "Mic 1"));
+
+    // Both sanitized to Mic_1
+    EXPECT_TRUE(utils::isSameFileName("Mic/1", "Mic:1"));
+}
+
 TEST(Directories, userLogDirectoryIsAbsoluteAndNamedAfterTheApplication) {
     const auto directory { utils::userLogDirectory("muesli-radio") };
 

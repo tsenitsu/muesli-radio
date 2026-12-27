@@ -1,6 +1,7 @@
 module app_controller;
 
 import logger;
+import utils;
 
 namespace ae = audio_engine;
 namespace ats = async_task_scheduler;
@@ -208,16 +209,32 @@ auto AppController::inputChannelName(const ae::audio_device::ChannelCount_t chan
     return m_audioEngineManager->inputChannelName(channel).get();
 }
 
-auto AppController::inputChannelName(std::string channelName, const ae::audio_device::ChannelCount_t channel) -> void {
+auto AppController::inputChannelName(std::string channelName, const ae::audio_device::ChannelCount_t channel) -> bool {
+    const auto isOwnName { utils::isSameFileName(channelName, inputChannelName(channel)) };
+
+    if (not isOwnName and isChannelNameTaken(channelName)) {
+        return false;
+    }
+
     m_audioEngineManager->inputChannelName(std::move(channelName), channel).get();
+
+    return true;
 }
 
 auto AppController::outputChannelName(const ae::audio_device::ChannelCount_t channel) -> std::string {
     return m_audioEngineManager->outputChannelName(channel).get();
 }
 
-auto AppController::outputChannelName(std::string channelName, const ae::audio_device::ChannelCount_t channel) -> void {
+auto AppController::outputChannelName(std::string channelName, const ae::audio_device::ChannelCount_t channel) -> bool {
+    const auto isOwnName { utils::isSameFileName(channelName, outputChannelName(channel)) };
+
+    if (not isOwnName and isChannelNameTaken(channelName)) {
+        return false;
+    }
+
     m_audioEngineManager->outputChannelName(std::move(channelName), channel).get();
+
+    return true;
 }
 
 auto AppController::inputChannelRouting(std::pair<ae::audio_mixer::ChannelRouting, ae::audio_mixer::ChannelRouting> routing,
@@ -250,6 +267,29 @@ auto AppController::apply(const Reaction& reaction) -> void {
     if (reaction.m_closeDevices) {
         m_audioEngineManager->stopStream().get();
     }
+}
+
+auto AppController::isChannelNameTaken(const std::string_view channelName) -> bool {
+    const auto audioStreamParams { m_audioEngineManager->audioStreamParams().get() };
+
+    if (not audioStreamParams.has_value()) {
+        return false;
+    }
+
+    for (ae::audio_device::ChannelCount_t channel { 0 }; channel < audioStreamParams.value()->inputChannelCount(); ++channel) {
+        if (utils::isSameFileName(channelName, inputChannelName(channel))) {
+            return true;
+        }
+    }
+
+    // An output strip is a couple of channels
+    for (ae::audio_device::ChannelCount_t channel { 0 }; channel < audioStreamParams.value()->outputChannelCount() / 2; ++channel) {
+        if (utils::isSameFileName(channelName, outputChannelName(channel))) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 auto makeAppController(ats::AsyncTaskScheduler& scheduler, const ae::audio_driver::AudioDriver audioDriver)

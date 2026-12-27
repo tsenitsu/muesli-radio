@@ -24,6 +24,14 @@ export [[nodiscard]] auto sanitizeFileName(std::string_view name) -> std::string
     return result;
 }
 
+// Whether name and otherName give the same file once sanitized. The case of ASCII letters doesn't matter: Windows and macOS
+// ignore it in file names
+export [[nodiscard]] auto isSameFileName(const std::string_view name, const std::string_view otherName) -> bool {
+    constexpr auto toLower { [] (const unsigned char c) { return std::tolower(c); } };
+
+    return std::ranges::equal(sanitizeFileName(name), sanitizeFileName(otherName), {}, toLower, toLower);
+}
+
 export auto pathToUtf8(const std::filesystem::path& path) -> std::string {
     return std::ranges::to<std::string>(path.u8string());
 }

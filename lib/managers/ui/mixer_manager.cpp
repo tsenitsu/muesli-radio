@@ -78,7 +78,7 @@ auto MixerManager::addInputStrips() -> void {
             m_appController.inputChannelName(
                 static_cast<audio_engine::audio_device::ChannelCount_t>(i)),
             [this, i](std::string channelName) {
-                m_appController.inputChannelName(
+                return m_appController.inputChannelName(
                     std::move(channelName),
                     static_cast<audio_engine::audio_device::ChannelCount_t>(i));
             },
@@ -113,7 +113,7 @@ auto MixerManager::addOutputStrips() -> void {
             m_appController.outputChannelName(
                 static_cast<audio_engine::audio_device::ChannelCount_t>(i)),
             [this, i](std::string channelName) {
-                m_appController.outputChannelName(
+                return m_appController.outputChannelName(
                     std::move(channelName),
                     static_cast<audio_engine::audio_device::ChannelCount_t>(i));
             },

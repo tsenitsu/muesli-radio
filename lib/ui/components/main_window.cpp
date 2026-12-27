@@ -91,7 +91,7 @@ auto MainWindow::updateRecordingToggle(const bool isOn) const -> void {
     m_mainWindowImplementation->updateRecordingToggle(isOn);
 }
 
-auto MainWindow::addInputStrip(std::string_view inputName, std::function<void(std::string)> onTextChange,
+auto MainWindow::addInputStrip(std::string_view inputName, std::function<bool(std::string)> onTextChange,
         std::function<std::vector<MenuItem>()> onInputMenuOpen, std::function<bool(unsigned int, std::string_view)> onInputSelection,
         std::function<std::vector<MenuItem>()> onOutputMenuOpen, std::function<bool(unsigned int, std::string_view)> onOutputSelection) const -> void {
     auto strip { std::make_unique<ChannelStrip>(colors::BackgroundColor, inputName, std::move(onTextChange)) };
@@ -100,7 +100,7 @@ auto MainWindow::addInputStrip(std::string_view inputName, std::function<void(st
     m_mainWindowImplementation->m_mixer.add(std::move(strip));
 }
 
-auto MainWindow::addOutputStrip(std::string_view outputName, std::function<void(std::string)> onTextChange,
+auto MainWindow::addOutputStrip(std::string_view outputName, std::function<bool(std::string)> onTextChange,
         std::function<std::vector<MenuItem>()> onOutputMenuOpen, std::function<bool(unsigned int, std::string_view)> onOutputSelection) const -> void {
     auto strip { std::make_unique<ChannelStrip>(colors::DarkBackgroundColor, outputName, std::move(onTextChange)) };
     // Level with an input's "To"

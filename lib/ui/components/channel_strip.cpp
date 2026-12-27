@@ -27,7 +27,7 @@ constexpr float NAME_FONT_SIZE { 13.f };
 
 }
 
-ChannelStrip::ChannelStrip(const visage::theme::ColorId backgroundColor, std::string_view name, std::function<void(std::string)> onNameChange)
+ChannelStrip::ChannelStrip(const visage::theme::ColorId backgroundColor, std::string_view name, std::function<bool(std::string)> onNameChange)
  :  m_backgroundColor { backgroundColor },
     m_routingDropdowns {},
     m_meter {},
@@ -38,16 +38,15 @@ ChannelStrip::ChannelStrip(const visage::theme::ColorId backgroundColor, std::st
     m_name.setMargin(PADDING, 0.f);
     m_name.setBackgroundColorId(backgroundColor);
     m_name.setText(std::string { name });
-    // A name left blank goes back to the last one
+    // A name left blank, or refused, goes back to the last one
     m_name.onFocusChange() += [this, lastName = std::string { name }, callback = std::move(onNameChange)](const bool isFocused, bool) mutable {
         if (isFocused)
             return;
 
-        if (m_name.text().trim().isEmpty())
+        if (m_name.text().trim().isEmpty() or not callback(m_name.text().toUtf8()))
             m_name.setText(lastName);
 
         lastName = m_name.text().toUtf8();
-        callback(lastName);
     };
     // Enter confirms the name: the strip takes the focus
     m_name.onEnterKey() += [this] { requestKeyboardFocus(); };
