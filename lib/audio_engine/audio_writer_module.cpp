@@ -10,44 +10,14 @@ import audio_buffer;
 
 namespace audio_engine::audio_recorder {
 
-template <audio_format::AudioFormat format> requires (format == audio_format::AudioFormat::SignedInt16) or
-    (format == audio_format::AudioFormat::SignedInt24) or (format == audio_format::AudioFormat::Float32)
-struct SelectMaFormat;
-
-template <>
-struct SelectMaFormat<audio_format::AudioFormat::SignedInt16> {
-    using type = ma_int16;
-};
-
-template <>
-struct SelectMaFormat<audio_format::AudioFormat::SignedInt24> {
-    using type = ma_uint8;
-};
-
-template <>
-struct SelectMaFormat<audio_format::AudioFormat::Float32> {
-    using type = ma_float;
-};
-
-export class AudioWriter {
+export class AudioWriter final {
 public:
-    virtual ~AudioWriter() = default;
-
-    [[nodiscard]] virtual auto write(const audio_buffer::ReadOnlyAudioBufferView<float>& buffer) -> bool = 0;
-};
-
-template <audio_format::AudioFormat format>
-class AudioWriterWithFormat: public AudioWriter {
-public:
-    AudioWriterWithFormat(const std::filesystem::path& filePath, const audio_device::SampleRate_t sampleRate, const audio_device::ChannelCount_t channelCount)
+    AudioWriter(const std::filesystem::path& filePath, const audio_format::AudioFormat format, const audio_device::SampleRate_t sampleRate, const audio_device::ChannelCount_t channelCount)
       : m_encoderConfig {},
         m_encoder {},
         m_interleavedSamples {},
         m_convertedSamples {}
     {
-        static_assert(format == audio_format::AudioFormat::SignedInt16 or format == audio_format::AudioFormat::SignedInt24 or format == audio_format::AudioFormat::Float32,
-            "Unsupported output sample format");
-
         m_encoderConfig = ma_encoder_config_init(ma_encoding_format_wav, audio_format::toMaFormat(format).value(), channelCount, sampleRate);
 
         auto fileWithExtension { filePath };
@@ -58,11 +28,14 @@ public:
         }
     }
 
-    ~AudioWriterWithFormat() override {
+    ~AudioWriter() {
         ma_encoder_uninit(&m_encoder);
     }
 
-    [[nodiscard]] auto write(const audio_buffer::ReadOnlyAudioBufferView<float>& buffer) -> bool override {
+    AudioWriter(const AudioWriter&) = delete;
+    auto operator=(const AudioWriter&) -> AudioWriter& = delete;
+
+    [[nodiscard]] auto write(const audio_buffer::ReadOnlyAudioBufferView<float>& buffer) -> bool {
         const auto isEmpty { buffer.m_leftMono.empty() and buffer.m_right.empty() };
         const auto isMono { not buffer.m_leftMono.empty() and buffer.m_right.empty() };
         const auto isStereo { not buffer.m_leftMono.empty() and not buffer.m_right.empty() };
@@ -98,21 +71,9 @@ public:
             }
         }
 
-        if constexpr (format == audio_format::AudioFormat::SignedInt16) {
-            static_assert(std::same_as<typename decltype(m_convertedSamples)::value_type, ma_int16>, "Format is 16-bit signed int but buffer type is not");
+        m_convertedSamples.resize(bufferLength * ma_get_bytes_per_sample(m_encoderConfig.format));
 
-            resizeAndClearConvertedSamples(bufferLength);
-        } else if constexpr (format == audio_format::AudioFormat::SignedInt24) {
-            static_assert(std::same_as<typename decltype(m_convertedSamples)::value_type, ma_uint8>, "Format is 24-bit signed int but buffer is not");
-
-            resizeAndClearConvertedSamples(bufferLength * 3);
-        } else if constexpr (format == audio_format::AudioFormat::Float32) {
-            static_assert(std::same_as<typename decltype(m_convertedSamples)::value_type, ma_float>, "Format is 32-bit float but buffer is not");
-
-            resizeAndClearConvertedSamples(bufferLength);
-        }
-
-        ma_convert_pcm_frames_format(m_convertedSamples.data(), audio_format::toMaFormat(format).value(),
+        ma_convert_pcm_frames_format(m_convertedSamples.data(), m_encoderConfig.format,
             m_interleavedSamples.data(), ma_format_f32,
             samplesPerChannel, m_encoderConfig.channels, ma_dither_mode_triangle);
 
@@ -130,22 +91,21 @@ private:
 #endif
     }
 
-    auto resizeAndClearConvertedSamples(const auto size) -> void {
-        m_convertedSamples.resize(size);
-        std::ranges::fill(m_convertedSamples, static_cast<decltype(m_convertedSamples)::value_type>(0));
-    }
-
     ma_encoder_config m_encoderConfig;
     ma_encoder m_encoder;
 
     std::vector<float> m_interleavedSamples;
-    std::vector<typename SelectMaFormat<format>::type> m_convertedSamples;
+    // The same samples in the file's format
+    std::vector<std::byte> m_convertedSamples;
 };
 
-export template <audio_format::AudioFormat format>
-[[nodiscard]] auto makeAudioWriter(const std::filesystem::path& path, const audio_device::SampleRate_t sampleRate, const audio_device::ChannelCount_t channelCount) -> std::expected<std::unique_ptr<AudioWriter>, std::string> {
+export [[nodiscard]] auto makeAudioWriter(const std::filesystem::path& path, const audio_format::AudioFormat format, const audio_device::SampleRate_t sampleRate, const audio_device::ChannelCount_t channelCount) -> std::expected<std::unique_ptr<AudioWriter>, std::string> {
     if (path.empty()) {
         return std::unexpected { "File path can not be empty" };
+    }
+
+    if (not std::ranges::contains(audio_format::availableRecordingFormats, format)) {
+        return std::unexpected { "Unsupported audio format" };
     }
 
     if (sampleRate < 44100) {
@@ -157,7 +117,7 @@ export template <audio_format::AudioFormat format>
     }
 
     try {
-        return std::make_unique<AudioWriterWithFormat<format>>(path, sampleRate, channelCount);
+        return std::make_unique<AudioWriter>(path, format, sampleRate, channelCount);
     } catch (const std::exception& ex) {
         return std::unexpected { ex.what() };
     }

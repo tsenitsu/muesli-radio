@@ -17,27 +17,32 @@ TEST(AudioWriter, makeAudioWriter) {
     // The writer adds the extension
     const auto filePath { directory.value() / "test" };
 
-    auto audioWriterResult { audio_recorder::makeAudioWriter<audio_format::AudioFormat::Float32>(std::filesystem::path {}, audio_device::SampleRate_t { 44100 }, audio_device::ChannelCount_t { 2 }) };
+    auto audioWriterResult { audio_recorder::makeAudioWriter(std::filesystem::path {}, audio_format::AudioFormat::Float32, audio_device::SampleRate_t { 44100 }, audio_device::ChannelCount_t { 2 }) };
 
     ASSERT_FALSE(audioWriterResult.has_value());
     EXPECT_EQ(audioWriterResult.error(), "File path can not be empty");
 
-    audioWriterResult = audio_recorder::makeAudioWriter<audio_format::AudioFormat::Float32>(filePath, audio_device::SampleRate_t { 40000 }, audio_device::ChannelCount_t { 2 }) ;
+    audioWriterResult = audio_recorder::makeAudioWriter(filePath, audio_format::AudioFormat::SignedInt32, audio_device::SampleRate_t { 44100 }, audio_device::ChannelCount_t { 2 });
+
+    ASSERT_FALSE(audioWriterResult.has_value());
+    EXPECT_EQ(audioWriterResult.error(), "Unsupported audio format");
+
+    audioWriterResult = audio_recorder::makeAudioWriter(filePath, audio_format::AudioFormat::Float32, audio_device::SampleRate_t { 40000 }, audio_device::ChannelCount_t { 2 });
 
     ASSERT_FALSE(audioWriterResult.has_value());
     EXPECT_EQ(audioWriterResult.error(), "Sample rate cannot be less than 44100");
 
-    audioWriterResult = audio_recorder::makeAudioWriter<audio_format::AudioFormat::Float32>(filePath, audio_device::SampleRate_t { 44100 }, audio_device::ChannelCount_t { 0 }) ;
+    audioWriterResult = audio_recorder::makeAudioWriter(filePath, audio_format::AudioFormat::Float32, audio_device::SampleRate_t { 44100 }, audio_device::ChannelCount_t { 0 });
 
     ASSERT_FALSE(audioWriterResult.has_value());
     EXPECT_EQ(audioWriterResult.error(), "Invalid channel count");
 
-    audioWriterResult = audio_recorder::makeAudioWriter<audio_format::AudioFormat::Float32>(filePath, audio_device::SampleRate_t { 44100 }, audio_device::ChannelCount_t { 3 }) ;
+    audioWriterResult = audio_recorder::makeAudioWriter(filePath, audio_format::AudioFormat::Float32, audio_device::SampleRate_t { 44100 }, audio_device::ChannelCount_t { 3 });
 
     ASSERT_FALSE(audioWriterResult.has_value());
     EXPECT_EQ(audioWriterResult.error(), "Invalid channel count");
 
-    audioWriterResult = audio_recorder::makeAudioWriter<audio_format::AudioFormat::Float32>(filePath, audio_device::SampleRate_t { 44100 }, audio_device::ChannelCount_t { 2 }) ;
+    audioWriterResult = audio_recorder::makeAudioWriter(filePath, audio_format::AudioFormat::Float32, audio_device::SampleRate_t { 44100 }, audio_device::ChannelCount_t { 2 });
     ASSERT_TRUE(audioWriterResult.has_value());
 
     // Release the file otherwise remove will throw exception
@@ -55,28 +60,15 @@ TEST(AudioWriter, write) {
     const auto filePath { directory.value() / "writeTest" };
     const auto wavFilePath { directory.value() / "writeTest.wav" };
 
-    constexpr auto formats { std::array { ma_format_s16, ma_format_s24, ma_format_f32 } };
-
     for (unsigned int j { 1 }; j < 3; ++j) {
         constexpr auto numberOfSamples { 12 };
         const auto numberOfChannels { audio_device::ChannelCount_t { j } };
         const auto numberOfFrames { numberOfSamples / numberOfChannels };
 
-        for (unsigned int i { 0 }; i < 3; ++i) {
+        for (const auto format : audio_format::availableRecordingFormats) {
             std::filesystem::remove(wavFilePath);
 
-            const auto format { formats[i] };
-            std::expected<std::unique_ptr<audio_recorder::AudioWriter>, std::string> audioWriterResult {};
-
-            if (format == ma_format_s16)
-                audioWriterResult = audio_recorder::makeAudioWriter<audio_format::AudioFormat::SignedInt16>(filePath, audio_device::SampleRate_t { 44100 }, numberOfChannels);
-            else if (format == ma_format_s24)
-                audioWriterResult = audio_recorder::makeAudioWriter<audio_format::AudioFormat::SignedInt24>(filePath, audio_device::SampleRate_t { 44100 }, numberOfChannels);
-            else if (format == ma_format_f32)
-                audioWriterResult = audio_recorder::makeAudioWriter<audio_format::AudioFormat::Float32>(filePath, audio_device::SampleRate_t { 44100 }, numberOfChannels);
-            else
-                throw std::runtime_error { "Unsupported format" };
-
+            auto audioWriterResult { audio_recorder::makeAudioWriter(filePath, format, audio_device::SampleRate_t { 44100 }, numberOfChannels) };
             ASSERT_TRUE(audioWriterResult.has_value());
 
             auto audioWriter { std::move(audioWriterResult.value()) };
@@ -94,6 +86,9 @@ TEST(AudioWriter, write) {
 
             // Need to release the file to read it
             audioWriter.reset(nullptr);
+
+            // The samples are in the format asked for, after the 44 bytes of the header
+            EXPECT_EQ(std::filesystem::file_size(wavFilePath), 44 + numberOfSamples * ma_get_bytes_per_sample(audio_format::toMaFormat(format).value()));
 
             const auto result { test_helpers::readWavFile(wavFilePath) };
             ASSERT_TRUE(result.has_value()) << result.error();

@@ -28,10 +28,6 @@ AudioRecorder::AudioRecorder([[maybe_unused]]const audio_device::SampleRate_t sa
         throw std::invalid_argument("Mismatch between number of files and number of channel routing");
     }
 
-    if (format != audio_format::AudioFormat::SignedInt16 and format != audio_format::AudioFormat::SignedInt24 and format != audio_format::AudioFormat::Float32) {
-        throw std::invalid_argument("Unsupported audio format");
-    }
-
     for (const auto [name, routing]: std::ranges::views::zip(fileNames, routingList)) {
         const auto isMono { routing.isMono() };
         const auto isStereo { routing.isStereo() };
@@ -49,42 +45,13 @@ AudioRecorder::AudioRecorder([[maybe_unused]]const audio_device::SampleRate_t sa
 
         const auto channelCount { isStereo? audio_device::ChannelCount_t { 2 } : audio_device::ChannelCount_t { 1 } };
 
-        std::unique_ptr<AudioWriter> audioWriter { nullptr };
+        auto audioWriter { makeAudioWriter(filePath, format, sampleRate, channelCount) };
 
-        switch (format) {
-            case audio_format::AudioFormat::SignedInt16:
-                if (auto result { audio_recorder::makeAudioWriter<audio_format::AudioFormat::SignedInt16>(
-                    filePath, sampleRate, channelCount) }; not result.has_value()) {
-                    throw std::runtime_error { std::move(result).error() };
-                } else {
-                    audioWriter = std::move(result).value();
-                }
-
-                break;
-
-            case audio_format::AudioFormat::SignedInt24:
-                if (auto result { audio_recorder::makeAudioWriter<audio_format::AudioFormat::SignedInt24>(
-                    filePath, sampleRate, channelCount) }; not result.has_value()) {
-                    throw std::runtime_error { std::move(result).error() };
-                } else {
-                    audioWriter = std::move(result).value();
-                }
-
-                break;
-            case audio_format::AudioFormat::Float32:
-                if (auto result { audio_recorder::makeAudioWriter<audio_format::AudioFormat::Float32>(
-                    filePath, sampleRate, channelCount) }; not result.has_value()) {
-                    throw std::runtime_error { std::move(result).error() };
-                } else {
-                    audioWriter = std::move(result).value();
-                }
-
-                break;
-            default:
-                std::unreachable();
+        if (not audioWriter.has_value()) {
+            throw std::runtime_error { std::move(audioWriter).error() };
         }
 
-        m_writers.emplace_back(std::move(audioWriter));
+        m_writers.emplace_back(std::move(audioWriter).value());
         m_routing.push_back(routing);
     }
 
