@@ -111,7 +111,7 @@ TEST(AppController, loggedOnlyBackendEvents) {
     EXPECT_TRUE(state.m_streamSettings.has_value());
 }
 
-// A write that failed stops the recording, and is told also once the recording stopped, by its last write
+// A write that failed stops the recording, and is told also when it is the last one, once the recording stopped
 TEST(AppController, writeFailed) {
     const auto writeFailed { RecordingEvents::bit(RecordingEvent::WriteFailed) };
 
@@ -124,6 +124,19 @@ TEST(AppController, writeFailed) {
     EXPECT_FALSE(stoppedReaction.m_stopRecording);
     EXPECT_EQ(stoppedReaction.m_messages.size(), std::size_t { 1 });
     EXPECT_FALSE(stoppedState.m_isRecording);
+}
+
+// Stopping the recording writes what is left, which fails too: that isn't told again
+TEST(AppController, writeFailedToldOnce) {
+    const auto writeFailed { RecordingEvents::bit(RecordingEvent::WriteFailed) };
+
+    const auto [firstState, firstReaction] { react(recordingSession(), 0, writeFailed, 0) };
+    EXPECT_EQ(firstReaction.m_messages.size(), std::size_t { 1 });
+    EXPECT_TRUE(firstState.m_hasReportedWriteFailure);
+
+    const auto [secondState, secondReaction] { react(firstState, 0, writeFailed, 0) };
+    EXPECT_TRUE(isEmpty(secondReaction));
+    EXPECT_TRUE(secondState.m_hasReportedWriteFailure);
 }
 
 // Dropped frames are told once per recording, which goes on, and logged every time

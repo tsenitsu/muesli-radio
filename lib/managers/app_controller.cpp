@@ -66,12 +66,14 @@ auto react(SessionState state, const event_flags::Events backendEvents, const ev
         }
     }
 
-    // A recording's, also once it stopped: its last write can fail, or find that frames were dropped
-    if (RecordingEvents::contains(recordingEvents, RecordingEvent::WriteFailed)) {
+    // A recording's, also once it stopped: its last write can fail, or find that frames were dropped. A failed write is told
+    // once: the recording stops, and its last write then fails too
+    if (RecordingEvents::contains(recordingEvents, RecordingEvent::WriteFailed) and not state.m_hasReportedWriteFailure) {
         reaction.m_stopRecording = reaction.m_stopRecording or state.m_isRecording;
         reaction.m_messages.emplace_back("The recording could not be written, e.g. because the disk is full: it is stopped");
         reaction.m_logEntries.emplace_back("A recording could not be written: it is stopped");
         state.m_isRecording = false;
+        state.m_hasReportedWriteFailure = true;
     }
 
     if (RecordingEvents::contains(recordingEvents, RecordingEvent::FramesDropped)) {
@@ -181,6 +183,7 @@ auto AppController::startRecording(const ae::audio_format::AudioFormat format, c
         return std::unexpected { std::move(started).error() };
     }
 
+    m_sessionState.m_hasReportedWriteFailure = false;
     m_sessionState.m_hasReportedDroppedFrames = false;
 
     return {};

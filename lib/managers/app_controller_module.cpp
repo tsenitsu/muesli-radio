@@ -31,9 +31,10 @@ export struct SessionState final {
     // The open stream's settings, none when no devices are open
     std::optional<AudioStreamSettings> m_streamSettings;
     bool m_isRecording { false };
-    // Warnings already told, so that events raised again don't flood the UI: a dropout's until a stream opens, dropped frames'
-    // until a recording starts, and a logging failure's for the whole run
+    // Warnings already told, so that events raised again don't flood the UI: a dropout's until a stream opens, a failed write's
+    // and dropped frames' until a recording starts, and a logging failure's for the whole run
     bool m_hasReportedDropout { false };
+    bool m_hasReportedWriteFailure { false };
     bool m_hasReportedDroppedFrames { false };
     bool m_hasReportedLoggingFailure { false };
 };
