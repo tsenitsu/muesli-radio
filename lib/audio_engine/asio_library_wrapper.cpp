@@ -721,7 +721,6 @@ auto AsioLibraryWrapper::startStream() -> bool {
 
     // Restart from a clean block boundary: a previous stop may have left a partial block behind
     m_blockPosition = 0;
-    inBufferSwitch.store(false, std::memory_order_relaxed);
     m_inputAudioBuffer->clear();
     m_outputAudioBuffer->clear();
 
