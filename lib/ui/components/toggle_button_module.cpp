@@ -18,6 +18,7 @@ public:
 
     auto draw(visage::Canvas& canvas) -> void override;
     auto mouseDown(const visage::MouseEvent& e) -> void override;
+    auto mouseUp(const visage::MouseEvent& e) -> void override;
     auto mouseEnter(const visage::MouseEvent& e) -> void override;
     auto mouseExit(const visage::MouseEvent& e) -> void override;
 
@@ -26,6 +27,7 @@ private:
     std::string m_onText;
     bool m_isOn;
     bool m_isHovered;
+    bool m_isPressed;
     bool m_isEnabled;
 
     std::function<bool(bool)> m_onToggle;

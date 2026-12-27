@@ -12,6 +12,7 @@ ToggleButton::ToggleButton(std::string_view offText, std::string_view onText)
     m_onText(onText),
     m_isOn { false },
     m_isHovered { false },
+    m_isPressed { false },
     m_isEnabled { true },
     m_onToggle { nullptr } {}
 
@@ -32,6 +33,7 @@ auto ToggleButton::enabled(const bool shouldEnable) -> void {
     m_isEnabled = shouldEnable;
     if (!m_isEnabled) {
         m_isHovered = false;
+        m_isPressed = false;
         setCursorStyle(visage::MouseCursor::Arrow);
     }
 
@@ -78,8 +80,17 @@ auto ToggleButton::draw(visage::Canvas& canvas) -> void {
 }
 
 auto ToggleButton::mouseDown(const visage::MouseEvent&) -> void {
-    if (m_isEnabled)
-        toggleState(!m_isOn);
+    m_isPressed = m_isEnabled;
+}
+
+auto ToggleButton::mouseUp(const visage::MouseEvent& e) -> void {
+    if (m_isPressed) {
+        m_isPressed = false;
+        // Not when released outside the button, nor when the window loses the focus with the mouse still down
+        if (!e.isCancelled() && localBounds().contains(e.position)) {
+            toggleState(!m_isOn);
+        }
+    }
 }
 
 auto ToggleButton::mouseEnter(const visage::MouseEvent&) -> void {
@@ -92,6 +103,7 @@ auto ToggleButton::mouseEnter(const visage::MouseEvent&) -> void {
 
 auto ToggleButton::mouseExit(const visage::MouseEvent&) -> void {
     m_isHovered = false;
+    m_isPressed = false;
     setCursorStyle(visage::MouseCursor::Arrow);
     redraw();
 }
