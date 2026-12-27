@@ -200,6 +200,7 @@ auto AudioSettingsManager::setupLoopbackToggle() -> void {
         if (toggleOn) {
             if (const auto audioDriver { m_appController.audioDriver() }; not audioDriver.has_value()) {
                 m_settingsDialog.postToast(audioDriver.error());
+                return false;
             } else {
                 if (not audio_engine::audio_driver::isLoopbackSupported(audioDriver.value())) {
                     m_settingsDialog.postToast("Loopback is not supported by the current audio driver");
