@@ -226,6 +226,21 @@ TEST(AudioBuffer, interleave) {
     EXPECT_EQ(audioSamples3, (std::array { 0, 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 2, 2 }));
 }
 
+// Not interleaved, and fewer samples than the buffer holds: each channel stays apart, and nothing is written past them
+TEST(AudioBuffer, copyFewerSamplesThanTheBufferHolds) {
+    constexpr std::array source { 1, 1, 2, 2 };
+    const auto audioBuffer { audio_buffer::makeAudioBuffer<int>(2, 4) };
+    audioBuffer->copyFromRawBuffer(source.data(), 2, 2, false);
+
+    EXPECT_TRUE(std::ranges::equal(audioBuffer->view(0).m_leftMono, std::array { 1, 1, 0, 0 }));
+    EXPECT_TRUE(std::ranges::equal(audioBuffer->view(1).m_leftMono, std::array { 2, 2, 0, 0 }));
+
+    std::array destination { 9, 9, 9, 9, 9, 9, 9, 9 };
+    audioBuffer->writeToRawBuffer(destination.data(), 2, 2, false);
+
+    EXPECT_EQ(destination, (std::array { 1, 1, 2, 2, 9, 9, 9, 9 }));
+}
+
 TEST(AudioBuffer, view) {
     std::array audioSamples { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
     const auto audioBuffer { audio_buffer::makeAudioBuffer<int>(5, 2) };

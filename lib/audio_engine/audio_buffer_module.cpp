@@ -120,11 +120,6 @@ public:
         std::span rawBuffer { bufferSrc, numberOfChannels * samplesPerChannel };
 
         if (not deinterleave) {
-            if (offset == 0) {
-                std::ranges::copy(std::ranges::begin(rawBuffer), std::ranges::end(rawBuffer), std::ranges::begin(m_buffer));
-                return;
-            }
-
             for (auto currentChannelIdx { audio_device::ChannelCount_t { 0 } }; const auto channel: m_channels) {
                 const auto srcBegin { std::next(std::ranges::begin(rawBuffer), currentChannelIdx * samplesPerChannel) };
                 const auto srcEnd { std::next(srcBegin, samplesPerChannel) };
@@ -155,11 +150,6 @@ public:
         std::span rawBuffer { bufferDest, numberOfChannels * samplesPerChannel };
 
         if (not interleave) {
-            if (offset == 0) {
-                std::ranges::copy(std::ranges::begin(m_buffer), std::ranges::end(m_buffer), std::ranges::begin(rawBuffer));
-                return;
-            }
-
             for (auto currentChannelIdx { audio_device::ChannelCount_t { 0 } }; const auto& channel : m_channels) {
                 const auto srcBegin { std::next(std::ranges::begin(channel), offset) };
                 const auto srcEnd   { std::next(srcBegin, samplesPerChannel) };
