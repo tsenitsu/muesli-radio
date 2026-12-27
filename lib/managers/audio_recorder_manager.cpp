@@ -7,50 +7,6 @@ namespace ats = async_task_scheduler;
 
 namespace managers {
 
-namespace {
-
-// Raises FramesDropped in recordingEvents when the ring dropped frames since reportedDroppedFrames last caught up with it
-auto reportDroppedFrames(const ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer, std::size_t& reportedDroppedFrames,
-                         RecordingEvents& recordingEvents) -> void {
-    if (const auto droppedFrames { ringAudioBuffer.droppedFrames() }; droppedFrames != reportedDroppedFrames) {
-        reportedDroppedFrames = droppedFrames;
-        recordingEvents.raise(RecordingEvent::FramesDropped);
-    }
-}
-
-// Writes what the ring receives every interval, as long as recordingInProgress is recordingId: the task that ends the
-// recording writes what is left, and the ring and the recorders go with it. firstOutputChannel is where the output channels
-// start among the ring's channels. A write that fails raises WriteFailed in recordingEvents, and ends the task. After one
-// that succeeds, what the ring dropped meanwhile raises FramesDropped: see reportDroppedFrames()
-ats::ResumableTask<void> writeRecording(const std::chrono::milliseconds interval,
-                                        ae::ring_audio_buffer::RingAudioBuffer<float>& ringAudioBuffer,
-                                        const ae::audio_recorder::AudioRecorder* inputRecorder,
-                                        const ae::audio_recorder::AudioRecorder* outputRecorder,
-                                        const ae::audio_device::ChannelCount_t firstOutputChannel,
-                                        const std::uint64_t& recordingInProgress,
-                                        const std::uint64_t recordingId,
-                                        RecordingEvents& recordingEvents,
-                                        std::size_t& reportedDroppedFrames) {
-    const auto audioBuffer { ae::audio_buffer::makeAudioBuffer<float>(0, 0) };
-    auto triggerTime { std::chrono::steady_clock::now() + interval };
-
-    while (recordingInProgress == recordingId) {
-        if (std::chrono::steady_clock::now() >= triggerTime) {
-            if (not ae::audio_recorder::writeAudio(ringAudioBuffer, inputRecorder, outputRecorder, firstOutputChannel, *audioBuffer)) {
-                recordingEvents.raise(RecordingEvent::WriteFailed);
-                co_return;
-            }
-
-            reportDroppedFrames(ringAudioBuffer, reportedDroppedFrames, recordingEvents);
-            triggerTime = std::chrono::steady_clock::now() + interval;
-        }
-
-        co_await std::suspend_always {};
-    }
-}
-
-}
-
 AudioRecorderManager::AudioRecorderManager(ats::AsyncTaskScheduler& scheduler, const unsigned int threadId, AudioEngineManager& audioEngineManager)
   : TaskManager { scheduler, threadId },
     m_audioEngineManager { audioEngineManager },
@@ -94,16 +50,16 @@ auto AudioRecorderManager::beginRecording(const ae::audio_format::AudioFormat fo
     // One for all the files of the recording
     const auto timestamp { utils::fileNameTimestamp(std::chrono::system_clock::now()) };
 
-    auto inputRecorderResult { makeInputRecorder(inputChannelCount, sampleRate, format, path, timestamp) };
+    auto inputRecorderResult { makeRecorder(ae::audio_device::AudioDeviceType::Input, inputChannelCount, sampleRate, format, path, timestamp) };
 
     if (not inputRecorderResult.has_value()) {
-        return std::unexpected { std::move(inputRecorderResult).error() };
+        return std::unexpected { std::format("Could not create input audio recorder: {}", inputRecorderResult.error()) };
     }
 
-    auto outputRecorderResult { makeOutputRecorder(outputChannelCount, sampleRate, format, path, timestamp) };
+    auto outputRecorderResult { makeRecorder(ae::audio_device::AudioDeviceType::Output, outputChannelCount, sampleRate, format, path, timestamp) };
 
     if (not outputRecorderResult.has_value()) {
-        return std::unexpected { std::move(outputRecorderResult).error() };
+        return std::unexpected { std::format("Could not create output audio recorder: {}", outputRecorderResult.error()) };
     }
 
     auto inputRecorder { std::move(inputRecorderResult).value() };
@@ -135,11 +91,10 @@ auto AudioRecorderManager::beginRecording(const ae::audio_format::AudioFormat fo
     m_firstOutputChannel = inputChannelCount;
     // The new ring has dropped nothing yet
     m_reportedDroppedFrames = 0;
-    const auto recordingId { ++m_recordingId };
+    ++m_recordingId;
 
     // Resumed on the manager's thread from its next round on, between the other tasks
-    std::unique_ptr<ats::AsyncTask> writeTask { ats::makeResumableTask<void>(writeRecording(WRITE_INTERVAL, *m_ringAudioBuffer,
-        m_inputRecorder.get(), m_outputRecorder.get(), m_firstOutputChannel, m_recordingId, recordingId, m_recordingEvents, m_reportedDroppedFrames)) };
+    std::unique_ptr<ats::AsyncTask> writeTask { ats::makeResumableTask<void>(writeRecording(m_recordingId)) };
 
     enqueueTasks(std::move(writeTask));
 
@@ -167,7 +122,7 @@ auto AudioRecorderManager::endRecording() -> void {
     }
 
     // What the ring dropped since the write task last told it, now that the engine no longer writes to it
-    reportDroppedFrames(*m_ringAudioBuffer, m_reportedDroppedFrames, m_recordingEvents);
+    reportDroppedFrames();
 
     // Closes the files
     m_inputRecorder.reset();
@@ -175,30 +130,61 @@ auto AudioRecorderManager::endRecording() -> void {
     m_ringAudioBuffer.reset();
 }
 
+auto AudioRecorderManager::writeRecording(const std::uint64_t recordingId) -> ats::ResumableTask<void> {
+    const auto audioBuffer { ae::audio_buffer::makeAudioBuffer<float>(0, 0) };
+    auto triggerTime { std::chrono::steady_clock::now() + WRITE_INTERVAL };
+
+    while (m_recordingId == recordingId) {
+        if (std::chrono::steady_clock::now() >= triggerTime) {
+            if (not ae::audio_recorder::writeAudio(*m_ringAudioBuffer, m_inputRecorder.get(), m_outputRecorder.get(), m_firstOutputChannel, *audioBuffer)) {
+                m_recordingEvents.raise(RecordingEvent::WriteFailed);
+                co_return;
+            }
+
+            reportDroppedFrames();
+            triggerTime = std::chrono::steady_clock::now() + WRITE_INTERVAL;
+        }
+
+        co_await std::suspend_always {};
+    }
+}
+
+auto AudioRecorderManager::reportDroppedFrames() -> void {
+    if (const auto droppedFrames { m_ringAudioBuffer->droppedFrames() }; droppedFrames != m_reportedDroppedFrames) {
+        m_reportedDroppedFrames = droppedFrames;
+        m_recordingEvents.raise(RecordingEvent::FramesDropped);
+    }
+}
+
 auto AudioRecorderManager::readRecordingEvents() -> event_flags::Events {
     return m_recordingEvents.read();
 }
 
-auto AudioRecorderManager::makeInputRecorder(const ae::audio_device::ChannelCount_t channelCount,
-                                             const ae::audio_device::SampleRate_t sampleRate,
-                                             const ae::audio_format::AudioFormat format,
-                                             const std::filesystem::path& path,
-                                             const std::string_view timestamp) const
+auto AudioRecorderManager::makeRecorder(const ae::audio_device::AudioDeviceType deviceType,
+                                        const ae::audio_device::ChannelCount_t channelCount,
+                                        const ae::audio_device::SampleRate_t sampleRate,
+                                        const ae::audio_format::AudioFormat format,
+                                        const std::filesystem::path& path,
+                                        const std::string_view timestamp) const
                 -> std::expected<std::unique_ptr<ae::audio_recorder::AudioRecorder>, std::string> {
+    const auto isInput { deviceType == ae::audio_device::AudioDeviceType::Input };
+    // Every input strip, as any of them can take any input channel. An output strip is a couple of channels
+    const auto stripCount { isInput ? ae::AudioEngine::MAX_INPUT_CHANNELS : channelCount / 2 };
+
     std::vector<ae::audio_mixer::ChannelRouting> routingList {};
     // Every name task is enqueued before the first one is waited for: the engine's thread runs them back to back
     std::vector<ats::Result<std::string>> fileNameResults {};
 
-    // Every strip, as any of them can take any input channel. Only a routed one gets a file, so only those names must differ
-    for (ae::audio_device::ChannelCount_t channel { 0 }; channel < ae::AudioEngine::MAX_INPUT_CHANNELS; ++channel) {
-        const auto routing { m_audioEngineManager.inputChannelRouting(channel).first };
+    for (ae::audio_device::ChannelCount_t strip { 0 }; strip < stripCount; ++strip) {
+        const auto routing { isInput ? m_audioEngineManager.inputChannelRouting(strip).first : m_audioEngineManager.outputChannelRouting(strip) };
 
+        // Only a routed strip gets a file, so only those names must differ
         if (not routing.isMono() and not routing.isStereo()) {
             continue;
         }
 
         routingList.push_back(routing);
-        fileNameResults.push_back(m_audioEngineManager.inputChannelName(channel));
+        fileNameResults.push_back(isInput ? m_audioEngineManager.inputChannelName(strip) : m_audioEngineManager.outputChannelName(strip));
     }
 
     std::vector<std::string> fileNames {};
@@ -207,51 +193,7 @@ auto AudioRecorderManager::makeInputRecorder(const ae::audio_device::ChannelCoun
         fileNames.push_back(std::format("{}_{}", fileNameResult.get(), timestamp));
     }
 
-    auto inputAudioRecorder { ae::audio_recorder::makeRoutedAudioRecorder(sampleRate, format, path, fileNames, routingList, channelCount) };
-
-    if (not inputAudioRecorder.has_value()) {
-        return std::unexpected { std::format("Could not create input audio recorder: {}", inputAudioRecorder.error()) };
-    }
-
-    return std::move(inputAudioRecorder).value();
-}
-
-auto AudioRecorderManager::makeOutputRecorder(const ae::audio_device::ChannelCount_t channelCount,
-                                              const ae::audio_device::SampleRate_t sampleRate,
-                                              const ae::audio_format::AudioFormat format,
-                                              const std::filesystem::path& path,
-                                              const std::string_view timestamp) const
-                -> std::expected<std::unique_ptr<ae::audio_recorder::AudioRecorder>, std::string> {
-    std::vector<ae::audio_mixer::ChannelRouting> routingList {};
-    // Every name task is enqueued before the first one is waited for: the engine's thread runs them back to back
-    std::vector<ats::Result<std::string>> fileNameResults {};
-
-    // Output audio is always stereo, so for each couple of channels we get 1 mixer channel. Only a routed one gets a file, so
-    // only those names must differ
-    for (ae::audio_device::ChannelCount_t channel { 0 }; channel < channelCount / 2; ++channel) {
-        const auto routing { m_audioEngineManager.outputChannelRouting(channel) };
-
-        if (not routing.isMono() and not routing.isStereo()) {
-            continue;
-        }
-
-        routingList.push_back(routing);
-        fileNameResults.push_back(m_audioEngineManager.outputChannelName(channel));
-    }
-
-    std::vector<std::string> fileNames {};
-
-    for (const auto& fileNameResult : fileNameResults) {
-        fileNames.push_back(std::format("{}_{}", fileNameResult.get(), timestamp));
-    }
-
-    auto outputAudioRecorder { ae::audio_recorder::makeRoutedAudioRecorder(sampleRate, format, path, fileNames, routingList, channelCount) };
-
-    if (not outputAudioRecorder.has_value()) {
-        return std::unexpected { std::format("Could not create output audio recorder: {}", outputAudioRecorder.error()) };
-    }
-
-    return std::move(outputAudioRecorder).value();
+    return ae::audio_recorder::makeRoutedAudioRecorder(sampleRate, format, path, fileNames, routingList, channelCount);
 }
 
 auto makeAudioRecorderManager(ats::AsyncTaskScheduler& scheduler,

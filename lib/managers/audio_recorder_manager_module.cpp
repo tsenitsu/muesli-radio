@@ -52,22 +52,21 @@ private:
     [[nodiscard]] auto beginRecording(ae::audio_format::AudioFormat format, const std::filesystem::path& path) -> std::expected<void, std::string>;
                   auto endRecording() -> void;
 
-    // A file for each input strip routed among the channelCount input channels, a spare strip past them too, as any strip
-    // can take any input channel. Returns a null recorder when no strip is
-    [[nodiscard]] auto makeInputRecorder(ae::audio_device::ChannelCount_t channelCount,
-                                         ae::audio_device::SampleRate_t sampleRate,
-                                         ae::audio_format::AudioFormat format,
-                                         const std::filesystem::path& path,
-                                         std::string_view timestamp) const
-                    -> std::expected<std::unique_ptr<ae::audio_recorder::AudioRecorder>, std::string>;
+    // Writes what the ring receives every WRITE_INTERVAL, as long as m_recordingId is recordingId: endRecording() writes what
+    // is left, and the ring and the recorders go with it. A write that fails raises WriteFailed, and ends the task. After one
+    // that succeeds, what the ring dropped meanwhile raises FramesDropped
+    [[nodiscard]] auto writeRecording(std::uint64_t recordingId) -> ats::ResumableTask<void>;
+    // Raises FramesDropped when the ring dropped frames that it hasn't told yet
+                  auto reportDroppedFrames() -> void;
 
-    // Used for both output and loopback streams; channelCount is the number of device channels.
-    // Returns a null recorder when no output channel is routed
-    [[nodiscard]] auto makeOutputRecorder(ae::audio_device::ChannelCount_t channelCount,
-                                          ae::audio_device::SampleRate_t sampleRate,
-                                          ae::audio_format::AudioFormat format,
-                                          const std::filesystem::path& path,
-                                          std::string_view timestamp) const
+    // A file for each strip of the input or output device that is routed among the device's channelCount channels. Returns a
+    // null recorder when none is. A loopback stream records the output strips
+    [[nodiscard]] auto makeRecorder(ae::audio_device::AudioDeviceType deviceType,
+                                    ae::audio_device::ChannelCount_t channelCount,
+                                    ae::audio_device::SampleRate_t sampleRate,
+                                    ae::audio_format::AudioFormat format,
+                                    const std::filesystem::path& path,
+                                    std::string_view timestamp) const
                     -> std::expected<std::unique_ptr<ae::audio_recorder::AudioRecorder>, std::string>;
 
     static constexpr std::chrono::milliseconds WRITE_INTERVAL { 500 };
