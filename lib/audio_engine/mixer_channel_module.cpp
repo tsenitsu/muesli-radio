@@ -104,7 +104,7 @@ private:
 };
 
 export template<typename T>
-[[nodiscard]] auto makeMixerChannel(std::string_view channelName = "", const T gain = T { 1 }, const std::pair<ChannelRouting, ChannelRouting>& routing = std::make_pair(*makeChannelRouting().value(), *makeChannelRouting().value())) -> std::unique_ptr<MixerChannel<T>> {
+[[nodiscard]] auto makeMixerChannel(std::string_view channelName = "", const T gain = T { 1 }, const std::pair<ChannelRouting, ChannelRouting>& routing = std::make_pair(makeChannelRouting().value(), makeChannelRouting().value())) -> std::unique_ptr<MixerChannel<T>> {
     return std::make_unique<MixerChannel<T>>(channelName, gain, routing);
 }
 

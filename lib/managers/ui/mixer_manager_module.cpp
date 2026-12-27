@@ -37,8 +37,8 @@ private:
     // What each strip's meter shows, the inputs' first: the levels above of the channels it is routed to
     std::vector<std::span<const float>> m_stripLevels;
     std::vector<InputStripState> m_inputStripStates;
-    std::vector<std::unique_ptr<audio_engine::audio_mixer::ChannelRouting>> m_inputRoutingList;
-    std::vector<std::unique_ptr<audio_engine::audio_mixer::ChannelRouting>> m_outputRoutingList;
+    std::vector<audio_engine::audio_mixer::ChannelRouting> m_inputRoutingList;
+    std::vector<audio_engine::audio_mixer::ChannelRouting> m_outputRoutingList;
 };
 
 }

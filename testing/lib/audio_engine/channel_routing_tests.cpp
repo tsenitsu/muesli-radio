@@ -8,18 +8,18 @@ using namespace audio_engine;
 TEST(ChannelRouting, makeChannelRouting) {
     auto channelRoutingResult { audio_mixer::makeChannelRouting() };
     ASSERT_TRUE(channelRoutingResult.has_value());
-    EXPECT_FALSE(channelRoutingResult.value()->m_leftMono.has_value());
-    EXPECT_FALSE(channelRoutingResult.value()->m_right.has_value());
-    EXPECT_FALSE(channelRoutingResult.value()->isMono());
-    EXPECT_FALSE(channelRoutingResult.value()->isStereo());
+    EXPECT_FALSE(channelRoutingResult->m_leftMono.has_value());
+    EXPECT_FALSE(channelRoutingResult->m_right.has_value());
+    EXPECT_FALSE(channelRoutingResult->isMono());
+    EXPECT_FALSE(channelRoutingResult->isStereo());
 
     channelRoutingResult = audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 2 });
     ASSERT_TRUE(channelRoutingResult.has_value());
-    ASSERT_TRUE(channelRoutingResult.value()->m_leftMono.has_value());
-    EXPECT_EQ(channelRoutingResult.value()->m_leftMono, 2);
-    EXPECT_FALSE(channelRoutingResult.value()->m_right.has_value());
-    EXPECT_TRUE(channelRoutingResult.value()->isMono());
-    EXPECT_FALSE(channelRoutingResult.value()->isStereo());
+    ASSERT_TRUE(channelRoutingResult->m_leftMono.has_value());
+    EXPECT_EQ(channelRoutingResult->m_leftMono, 2);
+    EXPECT_FALSE(channelRoutingResult->m_right.has_value());
+    EXPECT_TRUE(channelRoutingResult->isMono());
+    EXPECT_FALSE(channelRoutingResult->isStereo());
 
     channelRoutingResult = audio_mixer::makeChannelRouting(std::nullopt, audio_mixer::Routing_t { 2 });
     ASSERT_FALSE(channelRoutingResult.has_value());
@@ -27,12 +27,12 @@ TEST(ChannelRouting, makeChannelRouting) {
 
     channelRoutingResult = audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 3 }, audio_mixer::Routing_t { 4 });
     ASSERT_TRUE(channelRoutingResult.has_value());
-    ASSERT_TRUE(channelRoutingResult.value()->m_leftMono.has_value());
-    EXPECT_EQ(channelRoutingResult.value()->m_leftMono, 3);
-    ASSERT_TRUE(channelRoutingResult.value()->m_right.has_value());
-    EXPECT_EQ(channelRoutingResult.value()->m_right.value(), 4);
-    EXPECT_FALSE(channelRoutingResult.value()->isMono());
-    EXPECT_TRUE(channelRoutingResult.value()->isStereo());
+    ASSERT_TRUE(channelRoutingResult->m_leftMono.has_value());
+    EXPECT_EQ(channelRoutingResult->m_leftMono, 3);
+    ASSERT_TRUE(channelRoutingResult->m_right.has_value());
+    EXPECT_EQ(channelRoutingResult->m_right.value(), 4);
+    EXPECT_FALSE(channelRoutingResult->isMono());
+    EXPECT_TRUE(channelRoutingResult->isStereo());
 
     channelRoutingResult = audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 65535 }, audio_mixer::Routing_t { 2 });
     ASSERT_FALSE(channelRoutingResult.has_value());
@@ -56,8 +56,8 @@ TEST(ChannelRouting, makeChannelRouting) {
 }
 
 TEST(ChannelRoutingSerializer, serializeDeserialize) {
-    auto inputRouting { *audio_mixer::makeChannelRouting().value() };
-    auto outputRouting { *audio_mixer::makeChannelRouting().value() };
+    auto inputRouting { audio_mixer::makeChannelRouting().value() };
+    auto outputRouting { audio_mixer::makeChannelRouting().value() };
 
     EXPECT_EQ(audio_mixer::ChannelRoutingSerializer::serialize(inputRouting), audio_mixer::SerializedRouting_t { 0b00000000000000000000000000000000 });
     EXPECT_EQ(audio_mixer::ChannelRoutingSerializer::serializeInputOutput(inputRouting, outputRouting), audio_mixer::SerializedInputOutputRouting_t { 0b0000000000000000000000000000000000000000000000000000000000000000 });
@@ -116,12 +116,10 @@ TEST(ChannelRoutingSerializer, serializeDeserialize) {
 TEST(ChannelRouting, makeRoutingList) {
     auto routingList { audio_mixer::makeRoutingList(0) };
 
-    std::vector<std::unique_ptr<audio_mixer::ChannelRouting>> expectedRoutingList {};
+    std::vector<audio_mixer::ChannelRouting> expectedRoutingList {};
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
 
-    ASSERT_EQ(routingList.size(), expectedRoutingList.size());
-    for (size_t i { 0 }; i < routingList.size(); ++i)
-        EXPECT_EQ(*expectedRoutingList[i], *routingList[i]);
+    EXPECT_EQ(routingList, expectedRoutingList);
 
     expectedRoutingList.clear();
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
@@ -129,9 +127,7 @@ TEST(ChannelRouting, makeRoutingList) {
 
     routingList = audio_mixer::makeRoutingList(1);
 
-    ASSERT_EQ(routingList.size(), expectedRoutingList.size());
-    for (size_t i { 0 }; i < routingList.size(); ++i)
-        EXPECT_EQ(*expectedRoutingList[i], *routingList[i]);
+    EXPECT_EQ(routingList, expectedRoutingList);
 
     expectedRoutingList.clear();
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
@@ -143,9 +139,7 @@ TEST(ChannelRouting, makeRoutingList) {
 
     routingList = audio_mixer::makeRoutingList(3);
 
-    ASSERT_EQ(routingList.size(), expectedRoutingList.size());
-    for (size_t i { 0 }; i < routingList.size(); ++i)
-        EXPECT_EQ(*expectedRoutingList[i], *routingList[i]);
+    EXPECT_EQ(routingList, expectedRoutingList);
 
     expectedRoutingList.clear();
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
@@ -159,29 +153,23 @@ TEST(ChannelRouting, makeRoutingList) {
 
     routingList = audio_mixer::makeRoutingList(4);
 
-    ASSERT_EQ(routingList.size(), expectedRoutingList.size());
-    for (size_t i { 0 }; i < routingList.size(); ++i)
-        EXPECT_EQ(*expectedRoutingList[i], *routingList[i]);
+    EXPECT_EQ(routingList, expectedRoutingList);
 }
 
 TEST(ChannelRouting, makeStereoRoutingList) {
     auto routingList { audio_mixer::makeStereoRoutingList(0) };
 
-    std::vector<std::unique_ptr<audio_mixer::ChannelRouting>> expectedRoutingList {};
+    std::vector<audio_mixer::ChannelRouting> expectedRoutingList {};
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
 
-    ASSERT_EQ(routingList.size(), expectedRoutingList.size());
-    for (size_t i { 0 }; i < routingList.size(); ++i)
-        EXPECT_EQ(*expectedRoutingList[i], *routingList[i]);
+    EXPECT_EQ(routingList, expectedRoutingList);
 
     expectedRoutingList.clear();
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
 
     routingList = audio_mixer::makeStereoRoutingList(1);
 
-    ASSERT_EQ(routingList.size(), expectedRoutingList.size());
-    for (size_t i { 0 }; i < routingList.size(); ++i)
-        EXPECT_EQ(*expectedRoutingList[i], *routingList[i]);
+    EXPECT_EQ(routingList, expectedRoutingList);
 
     expectedRoutingList.clear();
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
@@ -189,9 +177,7 @@ TEST(ChannelRouting, makeStereoRoutingList) {
 
     routingList = audio_mixer::makeStereoRoutingList(3);
 
-    ASSERT_EQ(routingList.size(), expectedRoutingList.size());
-    for (size_t i { 0 }; i < routingList.size(); ++i)
-        EXPECT_EQ(*expectedRoutingList[i], *routingList[i]);
+    EXPECT_EQ(routingList, expectedRoutingList);
 
     expectedRoutingList.clear();
     expectedRoutingList.emplace_back(audio_mixer::makeChannelRouting().value());
@@ -200,13 +186,11 @@ TEST(ChannelRouting, makeStereoRoutingList) {
 
     routingList = audio_mixer::makeStereoRoutingList(4);
 
-    ASSERT_EQ(routingList.size(), expectedRoutingList.size());
-    for (size_t i { 0 }; i < routingList.size(); ++i)
-        EXPECT_EQ(*expectedRoutingList[i], *routingList[i]);
+    EXPECT_EQ(routingList, expectedRoutingList);
 }
 
 TEST(ChannelRouting, toString) {
-    EXPECT_EQ(audio_mixer::toString(*audio_mixer::makeChannelRouting().value()), std::string { "No audio" });
-    EXPECT_EQ(audio_mixer::toString(*audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 2 }).value()), std::string { "2" });
-    EXPECT_EQ(audio_mixer::toString(*audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 10 }, audio_mixer::Routing_t { 11 }).value()), std::string { "10/11" });
+    EXPECT_EQ(audio_mixer::toString(audio_mixer::makeChannelRouting().value()), std::string { "No audio" });
+    EXPECT_EQ(audio_mixer::toString(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 2 }).value()), std::string { "2" });
+    EXPECT_EQ(audio_mixer::toString(audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 10 }, audio_mixer::Routing_t { 11 }).value()), std::string { "10/11" });
 }

@@ -50,15 +50,15 @@ auto ChannelRoutingSerializer::deserializeInputOutput(const SerializedInputOutpu
     return std::make_pair(inputRouting, outputRouting);
 }
 
-auto makeChannelRouting(const std::optional<Routing_t>& leftMono, const std::optional<Routing_t>& right) -> std::expected<std::unique_ptr<ChannelRouting>, std::string> {
+auto makeChannelRouting(const std::optional<Routing_t>& leftMono, const std::optional<Routing_t>& right) -> std::expected<ChannelRouting, std::string> {
     if (auto channelRoutingResult { isChannelRoutingValid(leftMono, right) }; not channelRoutingResult.has_value())
         return std::unexpected { std::move(channelRoutingResult).error() };
 
-    return std::make_unique<ChannelRouting>(leftMono, right);
+    return ChannelRouting { leftMono, right };
 }
 
-auto makeRoutingList(const Routing_t numberOfChannels) -> std::vector<std::unique_ptr<ChannelRouting>> {
-    std::vector<std::unique_ptr<ChannelRouting>> routingList;
+auto makeRoutingList(const Routing_t numberOfChannels) -> std::vector<ChannelRouting> {
+    std::vector<ChannelRouting> routingList;
     routingList.reserve(numberOfChannels * 2);
 
     routingList.push_back(makeChannelRouting().value()); // "No audio"
@@ -74,8 +74,8 @@ auto makeRoutingList(const Routing_t numberOfChannels) -> std::vector<std::uniqu
     return routingList;
 }
 
-auto makeStereoRoutingList(const Routing_t numberOfChannels) -> std::vector<std::unique_ptr<ChannelRouting>> {
-    std::vector<std::unique_ptr<ChannelRouting>> routingList;
+auto makeStereoRoutingList(const Routing_t numberOfChannels) -> std::vector<ChannelRouting> {
+    std::vector<ChannelRouting> routingList;
     routingList.reserve(numberOfChannels / 2 + 1);
 
     routingList.push_back(makeChannelRouting().value()); // "No audio"

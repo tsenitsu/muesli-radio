@@ -409,7 +409,7 @@ TEST_F(AudioEngineTest, process) {
     EXPECT_EQ(outputSamples, (std::array { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }));
 
     auto monoRouting { audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 0 }).value() };
-    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(*monoRouting, audio_mixer::ChannelRouting {}), 1);
+    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(monoRouting, audio_mixer::ChannelRouting {}), 1);
 
     m_audioEngineMock.m_processedInputBuffer->clear();
     outputBuffer->clear();
@@ -420,7 +420,7 @@ TEST_F(AudioEngineTest, process) {
     EXPECT_EQ(processedInputSamples, (std::array { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }));
     EXPECT_EQ(outputSamples, (std::array { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }));
 
-    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(*monoRouting, audio_mixer::ChannelRouting {}), 0);
+    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(monoRouting, audio_mixer::ChannelRouting {}), 0);
 
     m_audioEngineMock.m_processedInputBuffer->clear();
     outputBuffer->clear();
@@ -432,7 +432,7 @@ TEST_F(AudioEngineTest, process) {
     EXPECT_EQ(outputSamples, (std::array { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }));
 
     auto stereoRouting { audio_mixer::makeChannelRouting(audio_mixer::Routing_t { 0 }, audio_mixer::Routing_t { 1 }).value() };
-    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(*stereoRouting, audio_mixer::ChannelRouting {}), 1);
+    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(stereoRouting, audio_mixer::ChannelRouting {}), 1);
 
     m_audioEngineMock.m_processedInputBuffer->clear();
     outputBuffer->clear();
@@ -443,7 +443,7 @@ TEST_F(AudioEngineTest, process) {
     EXPECT_EQ(processedInputSamples, (std::array { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f }));
     EXPECT_EQ(outputSamples, (std::array { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }));
 
-    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(*stereoRouting, audio_mixer::ChannelRouting {}), 0);
+    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(stereoRouting, audio_mixer::ChannelRouting {}), 0);
 
     m_audioEngineMock.m_processedInputBuffer->clear();
     outputBuffer->clear();
@@ -455,8 +455,8 @@ TEST_F(AudioEngineTest, process) {
     EXPECT_EQ(outputSamples, (std::array { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }));
 
     m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(audio_mixer::ChannelRouting {}, audio_mixer::ChannelRouting {}), 0);
-    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(*stereoRouting, *stereoRouting), 1);
-    m_audioEngineMock.m_audioMixer->outputRouting(*stereoRouting, 0);
+    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(stereoRouting, stereoRouting), 1);
+    m_audioEngineMock.m_audioMixer->outputRouting(stereoRouting, 0);
 
     m_audioEngineMock.m_processedInputBuffer->clear();
     outputBuffer->clear();
@@ -470,7 +470,7 @@ TEST_F(AudioEngineTest, process) {
     m_audioEngineMock.m_processedInputBuffer->clear();
     outputBuffer->clear();
 
-    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(*stereoRouting, *stereoRouting), 0);
+    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(stereoRouting, stereoRouting), 0);
 
     runInputStrips();
     m_audioEngineMock.m_processedInputBuffer->writeToRawBuffer(processedInputSamples.data(), audio_device::ChannelCount_t { 4 }, audio_stream_params::BufferLength_t { 5 }, false);
@@ -486,7 +486,7 @@ TEST_F(AudioEngineTest, process) {
     m_audioEngineMock.m_processedInputBuffer->clear();
     outputBuffer->clear();
 
-    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(*monoRouting, *stereoRouting), 0);
+    m_audioEngineMock.m_audioMixer->inputRouting(std::make_pair(monoRouting, stereoRouting), 0);
 
     runInputStrips();
     m_audioEngineMock.m_processedInputBuffer->writeToRawBuffer(processedInputSamples.data(), audio_device::ChannelCount_t { 4 }, audio_stream_params::BufferLength_t { 5 }, false);
