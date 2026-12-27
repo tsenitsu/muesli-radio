@@ -28,8 +28,7 @@ export struct AudioStreamSettings final {
 
 // What the controller knows of the session that the events don't tell: set by its commands, and by the events it reads
 export struct SessionState final {
-    // The open stream's settings, none when no devices are open
-    std::optional<AudioStreamSettings> m_streamSettings;
+    bool m_areDevicesOpen { false };
     bool m_isRecording { false };
     // Warnings already told, so that events raised again don't flood the UI: a dropout's until a stream opens, a failed write's
     // and dropped frames' until a recording starts, and a logging failure's for the whole run
@@ -74,7 +73,7 @@ public:
 
     // Stops the recording first. On success the devices are open with streamSettings, and the mixer's strips start over. On
     // failure the session keeps the devices it had, unless the engine closed them on the way: see areDevicesOpen()
-    [[nodiscard]] auto openDevices(AudioStreamSettings streamSettings) -> std::expected<void, std::string>;
+    [[nodiscard]] auto openDevices(const AudioStreamSettings& streamSettings) -> std::expected<void, std::string>;
     // Whether the devices last opened still run, as far as the events read so far tell
     [[nodiscard]] auto areDevicesOpen() const -> bool;
 

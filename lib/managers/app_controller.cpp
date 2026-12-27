@@ -30,7 +30,7 @@ auto react(SessionState state, const event_flags::Events backendEvents, const ev
 
     // The backend's first, as they can stop the recording. A driver that asks for a reset gets its devices closed rather than
     // reopened: some drivers ask again once their stream restarts, which would reopen it on every poll
-    if (state.m_streamSettings.has_value()) {
+    if (state.m_areDevicesOpen) {
         const auto isDeviceLost { BackendEvents::contains(backendEvents, BackendEvent::DeviceLost) };
         const auto settingsChanged { BackendEvents::contains(backendEvents, BackendEvent::SettingsChanged) };
 
@@ -41,13 +41,13 @@ auto react(SessionState state, const event_flags::Events backendEvents, const ev
                                                           : "The driver's settings changed: the devices are closed");
             reaction.m_logEntries.emplace_back(isDeviceLost ? "The audio device was lost: the devices are closed"
                                                             : "The driver asked for a reset: the devices are closed");
-            state.m_streamSettings.reset();
+            state.m_areDevicesOpen = false;
             state.m_isRecording = false;
         }
     }
 
     // What a stream that keeps running reports: nothing to do but tell
-    if (state.m_streamSettings.has_value()) {
+    if (state.m_areDevicesOpen) {
         if (BackendEvents::contains(backendEvents, BackendEvent::Dropout)) {
             reaction.m_logEntries.emplace_back("Audio dropped out");
 
@@ -103,7 +103,7 @@ auto react(SessionState state, const event_flags::Events backendEvents, const ev
         }
     }
 
-    return std::make_pair<SessionState, Reaction>(std::move(state), std::move(reaction));
+    return { state, std::move(reaction) };
 }
 
 AppController::AppController(std::unique_ptr<LoggerManager> loggerManager, std::unique_ptr<AudioEngineManager> audioEngineManager,
@@ -133,7 +133,7 @@ auto AppController::audioDriver(const ae::audio_driver::AudioDriver newAudioDriv
     }
 
     // The previous driver's stream went with it
-    m_sessionState.m_streamSettings.reset();
+    m_sessionState.m_areDevicesOpen = false;
 
     return {};
 }
@@ -146,7 +146,7 @@ auto AppController::outputAudioDeviceSummaryList() -> std::expected<std::vector<
     return m_audioEngineManager->outputAudioDeviceSummaryList().get();
 }
 
-auto AppController::openDevices(AudioStreamSettings streamSettings) -> std::expected<void, std::string> {
+auto AppController::openDevices(const AudioStreamSettings& streamSettings) -> std::expected<void, std::string> {
     stopRecording();
 
     if (auto started { m_audioEngineManager->startStream(streamSettings.m_inputDeviceName, streamSettings.m_outputDeviceName,
@@ -156,21 +156,21 @@ auto AppController::openDevices(AudioStreamSettings streamSettings) -> std::expe
         // The engine closes the running stream once the new one is validated and built, then may fail to open it. Only a
         // running stream has parameters
         if (not m_audioEngineManager->audioStreamParams().get().has_value()) {
-            m_sessionState.m_streamSettings.reset();
+            m_sessionState.m_areDevicesOpen = false;
         }
 
         return std::unexpected { std::move(started).error() };
     }
 
     // A stream of its own: its dropouts are told again
-    m_sessionState.m_streamSettings = std::move(streamSettings);
+    m_sessionState.m_areDevicesOpen = true;
     m_sessionState.m_hasReportedDropout = false;
 
     return {};
 }
 
 auto AppController::areDevicesOpen() const -> bool {
-    return m_sessionState.m_streamSettings.has_value();
+    return m_sessionState.m_areDevicesOpen;
 }
 
 auto AppController::startRecording(const ae::audio_format::AudioFormat format, const std::filesystem::path& folder)
@@ -200,9 +200,8 @@ auto AppController::poll() -> Reaction {
     const auto recordingEvents { m_audioRecorderManager->readRecordingEvents() };
     const auto loggingEvents { m_loggerManager->readLoggingEvents() };
 
-    // Moved in and back: the device names aren't copied on every poll
-    auto reacted { react(std::move(m_sessionState), backendEvents, recordingEvents, loggingEvents) };
-    m_sessionState = std::move(reacted.first);
+    auto reacted { react(m_sessionState, backendEvents, recordingEvents, loggingEvents) };
+    m_sessionState = reacted.first;
     apply(reacted.second);
 
     return std::move(reacted.second);

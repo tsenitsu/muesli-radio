@@ -21,8 +21,7 @@ using logger::LoggingEvents;
 // A session with its devices open, as openDevices() leaves it
 auto openSession() -> SessionState {
     SessionState state {};
-    state.m_streamSettings = AudioStreamSettings {};
-    state.m_streamSettings->m_outputDeviceName = "Output";
+    state.m_areDevicesOpen = true;
     return state;
 }
 
@@ -44,7 +43,7 @@ TEST(AppController, reactsToNothing) {
     const auto [state, reaction] { react(recordingSession(), 0, 0, 0) };
 
     EXPECT_TRUE(isEmpty(reaction));
-    EXPECT_TRUE(state.m_streamSettings.has_value());
+    EXPECT_TRUE(state.m_areDevicesOpen);
     EXPECT_TRUE(state.m_isRecording);
 }
 
@@ -55,7 +54,7 @@ TEST(AppController, deviceLost) {
     EXPECT_TRUE(reaction.m_stopRecording);
     EXPECT_TRUE(reaction.m_closeDevices);
     EXPECT_EQ(reaction.m_messages.size(), std::size_t { 1 });
-    EXPECT_FALSE(state.m_streamSettings.has_value());
+    EXPECT_FALSE(state.m_areDevicesOpen);
     EXPECT_FALSE(state.m_isRecording);
 }
 
@@ -67,7 +66,7 @@ TEST(AppController, backendEventsWithoutDevices) {
     const auto [state, reaction] { react(SessionState {}, backendEvents, 0, 0) };
 
     EXPECT_TRUE(isEmpty(reaction));
-    EXPECT_FALSE(state.m_streamSettings.has_value());
+    EXPECT_FALSE(state.m_areDevicesOpen);
 }
 
 // The driver asks for a reset: the recording stops, and the devices close
@@ -80,7 +79,7 @@ TEST(AppController, settingsChanged) {
     EXPECT_TRUE(reaction.m_closeDevices);
     // Only the close is told: the dropout came from the stream that goes
     EXPECT_EQ(reaction.m_messages.size(), std::size_t { 1 });
-    EXPECT_FALSE(state.m_streamSettings.has_value());
+    EXPECT_FALSE(state.m_areDevicesOpen);
     EXPECT_FALSE(state.m_isRecording);
 }
 
@@ -108,7 +107,7 @@ TEST(AppController, loggedOnlyBackendEvents) {
     EXPECT_FALSE(reaction.m_stopRecording or reaction.m_closeDevices);
     EXPECT_TRUE(reaction.m_messages.empty());
     EXPECT_EQ(reaction.m_logEntries.size(), std::size_t { 2 });
-    EXPECT_TRUE(state.m_streamSettings.has_value());
+    EXPECT_TRUE(state.m_areDevicesOpen);
 }
 
 // A write that failed stops the recording, and is told also when it is the last one, once the recording stopped
