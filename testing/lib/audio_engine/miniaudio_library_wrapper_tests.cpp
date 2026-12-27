@@ -5,6 +5,24 @@ import audio_engine;
 
 using namespace audio_engine;
 
+// miniaudio's null backend has one device of each type
+TEST(MiniaudioLibraryWrapperTests, probeDevices) {
+    audio_library_wrapper::BackendEvents backendEvents {};
+
+    const auto wrapperResult { audio_library_wrapper::makeAudioLibraryWrapper<audio_library_wrapper::MiniaudioLibraryWrapper>(
+                                   [] (auto, auto, auto) {}, audio_driver::AudioDriver::Null, backendEvents) };
+    ASSERT_TRUE(wrapperResult.has_value());
+
+    const auto devices { wrapperResult.value()->probeDevices() };
+    ASSERT_TRUE(devices.has_value());
+    ASSERT_EQ(devices->size(), std::size_t { 2 });
+
+    EXPECT_EQ(devices->at(0)->m_type, audio_device::AudioDeviceType::Output);
+    EXPECT_EQ(devices->at(0)->m_deviceName, "NULL Playback Device");
+    EXPECT_EQ(devices->at(1)->m_type, audio_device::AudioDeviceType::Input);
+    EXPECT_EQ(devices->at(1)->m_deviceName, "NULL Capture Device");
+}
+
 // miniaudio also reports the stops the wrapper asks for, which are no backend events. With miniaudio's null backend
 TEST(MiniaudioLibraryWrapperTests, requestedStopsRaiseNoBackendEvents) {
     audio_library_wrapper::BackendEvents backendEvents {};
