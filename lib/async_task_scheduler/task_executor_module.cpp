@@ -9,7 +9,6 @@ namespace async_task_scheduler {
 export class TaskExecutor final {
 public:
     TaskExecutor();
-    ~TaskExecutor();
 
     auto enqueueTask(std::unique_ptr<AsyncTask> task) -> void;
 
@@ -22,8 +21,8 @@ private:
     std::vector<std::unique_ptr<AsyncTask>> m_pendingTasks;
     std::mutex m_taskAccess;
     std::condition_variable_any m_taskAvailable;
+    // Last, so that it is destroyed first: that stops and joins the thread, which uses the members above
     std::jthread m_taskExecutor;
-    std::stop_source m_executionHandle;
 };
 
 export auto makeTaskExecutor() -> std::unique_ptr<TaskExecutor>;

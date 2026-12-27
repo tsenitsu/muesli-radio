@@ -7,16 +7,7 @@ TaskExecutor::TaskExecutor()
     m_pendingTasks {},
     m_taskAccess {},
     m_taskAvailable {},
-    m_taskExecutor { [this] (std::stop_token stopHandle) { executeTasks(stopHandle); } },
-    m_executionHandle { m_taskExecutor.get_stop_source() } {}
-
-TaskExecutor::~TaskExecutor() {
-    m_executionHandle.request_stop();
-
-    if (m_taskExecutor.joinable()) {
-        m_taskExecutor.join();
-    }
-}
+    m_taskExecutor { [this] (std::stop_token stopHandle) { executeTasks(stopHandle); } } {}
 
 auto TaskExecutor::enqueueTask(std::unique_ptr<AsyncTask> task) -> void {
     {
