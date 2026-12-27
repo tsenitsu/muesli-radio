@@ -22,7 +22,7 @@ export enum class SettingsDropdown {
 
 // The settings, in a window of their own, a page per kind of setting, chosen in the list on its left. Apply applies the page
 // shown and closes the dialog. Cancel and the close button close it, dropping the selections that wait for Apply: the audio
-// driver does not wait, as AudioSettings explains
+// driver does not wait, as AudioSettingsManager explains
 export class SettingsDialog final {
 public:
     SettingsDialog();

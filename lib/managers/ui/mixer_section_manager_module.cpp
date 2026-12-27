@@ -1,4 +1,4 @@
-export module mixer_section;
+export module mixer_section_manager;
 
 import std;
 
@@ -17,9 +17,9 @@ struct InputStripState {
 
 // The main window's mixer: a strip per input channel, then one per output pair, with their routing and the meter of the device
 // channels they are routed to
-export class MixerSection final {
+export class MixerSectionManager final {
 public:
-    MixerSection(AppController& appController, const ui::components::MainWindow& mainWindow);
+    MixerSectionManager(AppController& appController, const ui::components::MainWindow& mainWindow);
 
     // The strips of the devices just opened, from scratch: a stream that opens starts the mixer's strips over, with nothing routed
     auto show(audio_engine::audio_device::ChannelCount_t inputChannels, audio_engine::audio_device::ChannelCount_t outputChannels) -> void;

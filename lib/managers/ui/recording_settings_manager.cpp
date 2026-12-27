@@ -1,4 +1,4 @@
-module recording_settings;
+module recording_settings_manager;
 
 import utils;
 
@@ -16,7 +16,7 @@ namespace {
 
 }
 
-RecordingSettings::RecordingSettings(AppController& appController, const ui::components::SettingsDialog& settingsDialog)
+RecordingSettingsManager::RecordingSettingsManager(AppController& appController, const ui::components::SettingsDialog& settingsDialog)
  :  m_appController { appController },
     m_settingsDialog { settingsDialog },
     m_pending { .m_formatIndex = 0, .m_folder = std::filesystem::current_path() },
@@ -55,20 +55,20 @@ RecordingSettings::RecordingSettings(AppController& appController, const ui::com
     display();
 }
 
-auto RecordingSettings::apply() -> void {
+auto RecordingSettingsManager::apply() -> void {
     m_applied = m_pending;
 }
 
-auto RecordingSettings::revert() -> void {
+auto RecordingSettingsManager::revert() -> void {
     m_pending = m_applied;
     display();
 }
 
-auto RecordingSettings::startRecording() const -> std::expected<void, std::string> {
+auto RecordingSettingsManager::startRecording() const -> std::expected<void, std::string> {
     return m_appController.startRecording(audio_engine::audio_format::availableRecordingFormats[m_applied.m_formatIndex], m_applied.m_folder);
 }
 
-auto RecordingSettings::display() const -> void {
+auto RecordingSettingsManager::display() const -> void {
     m_settingsDialog.showSelection(ui::components::SettingsDropdown::SampleFormat, formatItem(m_pending.m_formatIndex));
     m_settingsDialog.showOutputFolder(utils::pathToUtf8(m_pending.m_folder));
 }

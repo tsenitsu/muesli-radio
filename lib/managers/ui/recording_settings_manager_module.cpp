@@ -1,4 +1,4 @@
-export module recording_settings;
+export module recording_settings_manager;
 
 import std;
 
@@ -14,9 +14,9 @@ struct RecordingSelection final {
 };
 
 // The settings dialog's Recording page. Its selections wait for Apply, and recordings use the applied ones
-export class RecordingSettings final {
+export class RecordingSettingsManager final {
 public:
-    RecordingSettings(AppController& appController, const ui::components::SettingsDialog& settingsDialog);
+    RecordingSettingsManager(AppController& appController, const ui::components::SettingsDialog& settingsDialog);
 
     // Makes the selections the ones recordings use
     auto apply() -> void;

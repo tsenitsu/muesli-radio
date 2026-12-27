@@ -6,9 +6,9 @@ UiManager::UiManager(std::expected<AppController*, std::string>&& appController)
  :  m_appController { nullptr },
     m_mainWindow { std::make_unique<ui::components::MainWindow>() },
     m_settingsDialog { std::make_unique<ui::components::SettingsDialog>() },
-    m_mixerSection { nullptr },
-    m_audioSettings { nullptr },
-    m_recordingSettings { nullptr } {
+    m_mixerSectionManager { nullptr },
+    m_audioSettingsManager { nullptr },
+    m_recordingSettingsManager { nullptr } {
 
     if (not appController.has_value()) {
         m_mainWindow->enableControls(false);
@@ -30,9 +30,9 @@ UiManager::UiManager(std::expected<AppController*, std::string>&& appController)
         return;
     }
 
-    m_mixerSection = std::make_unique<MixerSection>(*m_appController, *m_mainWindow);
-    m_audioSettings = std::make_unique<AudioSettings>(*m_appController, currentAudioDriver.value(), *m_mainWindow, *m_settingsDialog, *m_mixerSection);
-    m_recordingSettings = std::make_unique<RecordingSettings>(*m_appController, *m_settingsDialog);
+    m_mixerSectionManager = std::make_unique<MixerSectionManager>(*m_appController, *m_mainWindow);
+    m_audioSettingsManager = std::make_unique<AudioSettingsManager>(*m_appController, currentAudioDriver.value(), *m_mainWindow, *m_settingsDialog, *m_mixerSectionManager);
+    m_recordingSettingsManager = std::make_unique<RecordingSettingsManager>(*m_appController, *m_settingsDialog);
 
     setupSettingsDialog();
     setupRecordingToggle();
@@ -49,16 +49,16 @@ auto UiManager::setupSettingsDialog() const -> void {
 
         // Whatever closed the dialog, the selections not applied go
         if (not isShowing) {
-            m_audioSettings->revert();
-            m_recordingSettings->revert();
+            m_audioSettingsManager->revert();
+            m_recordingSettingsManager->revert();
         }
     });
 
     m_settingsDialog->onApply([this](const ui::components::SettingsPage page) {
         if (page == ui::components::SettingsPage::Audio)
-            return m_audioSettings->apply();
+            return m_audioSettingsManager->apply();
 
-        m_recordingSettings->apply();
+        m_recordingSettingsManager->apply();
         return true;
     });
 }
@@ -72,7 +72,7 @@ auto UiManager::setupRecordingToggle() const -> void {
             return true;
         }
 
-        if (auto result { m_recordingSettings->startRecording() }; not result.has_value()) {
+        if (auto result { m_recordingSettingsManager->startRecording() }; not result.has_value()) {
             m_mainWindow->postToast(result.error());
             return false;
         }
@@ -94,7 +94,7 @@ auto UiManager::showReaction(const Reaction& reaction) -> void {
     }
 
     if (reaction.m_closeDevices) {
-        m_mixerSection->hide();
+        m_mixerSectionManager->hide();
     }
 
     for (const auto& message : reaction.m_messages) {

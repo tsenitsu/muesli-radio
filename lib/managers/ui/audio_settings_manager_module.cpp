@@ -1,4 +1,4 @@
-export module audio_settings;
+export module audio_settings_manager;
 
 import std;
 
@@ -7,7 +7,7 @@ import settings_dialog;
 import audio_device;
 import audio_driver;
 import app_controller;
-import mixer_section;
+import mixer_section_manager;
 
 namespace managers {
 
@@ -25,11 +25,11 @@ struct AudioSelection final {
 
 // The settings dialog's Audio page. Its selections wait for Apply, which opens the devices, except the driver: the other
 // selections depend on it, so it changes at once
-export class AudioSettings final {
+export class AudioSettingsManager final {
 public:
-    AudioSettings(AppController& appController, audio_engine::audio_driver::AudioDriver audioDriver,
-                  const ui::components::MainWindow& mainWindow, const ui::components::SettingsDialog& settingsDialog,
-                  MixerSection& mixerSection);
+    AudioSettingsManager(AppController& appController, audio_engine::audio_driver::AudioDriver audioDriver,
+                         const ui::components::MainWindow& mainWindow, const ui::components::SettingsDialog& settingsDialog,
+                         MixerSectionManager& mixerSectionManager);
 
     // Opens the devices selected, unless they are open already. Returns whether they are, after telling the user why not
     [[nodiscard]] auto apply() -> bool;
@@ -54,7 +54,7 @@ private:
     AppController& m_appController;
     const ui::components::MainWindow& m_mainWindow;
     const ui::components::SettingsDialog& m_settingsDialog;
-    MixerSection& m_mixerSection;
+    MixerSectionManager& m_mixerSectionManager;
     // The devices their menus listed last
     std::vector<audio_engine::audio_device::AudioDeviceSummary> m_inputDevices;
     std::vector<audio_engine::audio_device::AudioDeviceSummary> m_outputDevices;

@@ -1,4 +1,4 @@
-module audio_settings;
+module audio_settings_manager;
 
 import dropdown;
 
@@ -35,13 +35,13 @@ constexpr std::string_view NO_DEVICE { "No device" };
 
 }
 
-AudioSettings::AudioSettings(AppController& appController, const audio_engine::audio_driver::AudioDriver audioDriver,
-                             const ui::components::MainWindow& mainWindow, const ui::components::SettingsDialog& settingsDialog,
-                             MixerSection& mixerSection)
+AudioSettingsManager::AudioSettingsManager(AppController& appController, const audio_engine::audio_driver::AudioDriver audioDriver,
+                                           const ui::components::MainWindow& mainWindow, const ui::components::SettingsDialog& settingsDialog,
+                                           MixerSectionManager& mixerSectionManager)
  :  m_appController { appController },
     m_mainWindow { mainWindow },
     m_settingsDialog { settingsDialog },
-    m_mixerSection { mixerSection },
+    m_mixerSectionManager { mixerSectionManager },
     m_inputDevices {},
     m_outputDevices {},
     m_pending {},
@@ -55,7 +55,7 @@ AudioSettings::AudioSettings(AppController& appController, const audio_engine::a
     display();
 }
 
-auto AudioSettings::apply() -> bool {
+auto AudioSettingsManager::apply() -> bool {
     // Opening them again would only start the mixer's strips over
     if (m_pending == m_applied and m_appController.areDevicesOpen())
         return true;
@@ -75,7 +75,7 @@ auto AudioSettings::apply() -> bool {
 
         // The previous devices closed on the way: their strips go with them. Otherwise the UI stays as it was
         if (not m_appController.areDevicesOpen())
-            m_mixerSection.hide();
+            m_mixerSectionManager.hide();
 
         return false;
     }
@@ -83,17 +83,17 @@ auto AudioSettings::apply() -> bool {
     m_applied = m_pending;
 
     const auto channels { [](const std::optional<AudioDeviceSummary>& device) { return device.has_value() ? device->m_channels : 0u; } };
-    m_mixerSection.show(channels(m_applied.m_inputDevice), channels(m_applied.m_outputDevice));
+    m_mixerSectionManager.show(channels(m_applied.m_inputDevice), channels(m_applied.m_outputDevice));
     m_mainWindow.postToast("Device(s) opened");
     return true;
 }
 
-auto AudioSettings::revert() -> void {
+auto AudioSettingsManager::revert() -> void {
     m_pending = m_applied;
     display();
 }
 
-auto AudioSettings::setupDriverDropdown(const audio_engine::audio_driver::AudioDriver audioDriver) -> void {
+auto AudioSettingsManager::setupDriverDropdown(const audio_engine::audio_driver::AudioDriver audioDriver) -> void {
     m_settingsDialog.configureDropdown(SettingsDropdown::AudioDriver,
         [] { return ui::components::makeMenuItems(audio_engine::audio_driver::availableAudioDrivers.size(), driverItem); },
         [this](const unsigned int id, std::string_view) {
@@ -112,7 +112,7 @@ auto AudioSettings::setupDriverDropdown(const audio_engine::audio_driver::AudioD
             }
 
             // No devices are open anymore, and the selections made for the previous driver go
-            m_mixerSection.hide();
+            m_mixerSectionManager.hide();
             m_inputDevices.clear();
             m_outputDevices.clear();
             m_pending = AudioSelection {};
@@ -128,7 +128,7 @@ auto AudioSettings::setupDriverDropdown(const audio_engine::audio_driver::AudioD
         audio_engine::audio_driver::toString(audioDriver).value() });
 }
 
-auto AudioSettings::setupSampleRateDropdown() -> void {
+auto AudioSettingsManager::setupSampleRateDropdown() -> void {
     m_settingsDialog.configureDropdown(SettingsDropdown::SampleRate,
         [] { return ui::components::makeMenuItems(AppController::allowedSampleRates().size(), sampleRateItem); },
         [this](const unsigned int id, std::string_view) {
@@ -137,7 +137,7 @@ auto AudioSettings::setupSampleRateDropdown() -> void {
         });
 }
 
-auto AudioSettings::setupDeviceDropdowns() -> void {
+auto AudioSettingsManager::setupDeviceDropdowns() -> void {
     m_settingsDialog.configureDropdown(SettingsDropdown::InputDevice,
         [this] {
             if (m_pending.m_loopback) {
@@ -186,7 +186,7 @@ auto AudioSettings::setupDeviceDropdowns() -> void {
         });
 }
 
-auto AudioSettings::setupBufferLengthDropdown() -> void {
+auto AudioSettingsManager::setupBufferLengthDropdown() -> void {
     m_settingsDialog.configureDropdown(SettingsDropdown::BufferLength,
         [] { return ui::components::makeMenuItems(AppController::allowedBufferLengths().size(), bufferLengthItem); },
         [this](const unsigned int id, std::string_view) {
@@ -195,7 +195,7 @@ auto AudioSettings::setupBufferLengthDropdown() -> void {
         });
 }
 
-auto AudioSettings::setupLoopbackToggle() -> void {
+auto AudioSettingsManager::setupLoopbackToggle() -> void {
     m_settingsDialog.configureLoopbackToggle([this] (const bool toggleOn) {
         if (toggleOn) {
             if (const auto audioDriver { m_appController.audioDriver() }; not audioDriver.has_value()) {
@@ -218,8 +218,8 @@ auto AudioSettings::setupLoopbackToggle() -> void {
     });
 }
 
-auto AudioSettings::listDevices(std::expected<std::vector<AudioDeviceSummary>, std::string> listed,
-                                std::vector<AudioDeviceSummary>& devices) -> void {
+auto AudioSettingsManager::listDevices(std::expected<std::vector<AudioDeviceSummary>, std::string> listed,
+                                       std::vector<AudioDeviceSummary>& devices) -> void {
     if (not listed.has_value()) {
         m_settingsDialog.postToast(listed.error());
         return;
@@ -229,7 +229,7 @@ auto AudioSettings::listDevices(std::expected<std::vector<AudioDeviceSummary>, s
     devices.emplace(devices.begin(), std::string { NO_DEVICE }, audio_engine::audio_device::ChannelCount_t { 0 });
 }
 
-auto AudioSettings::display() const -> void {
+auto AudioSettingsManager::display() const -> void {
     // Without a device, the "No device" item: Apply opens none
     const AudioDeviceSummary noDevice { std::string { NO_DEVICE }, audio_engine::audio_device::ChannelCount_t { 0 } };
 
@@ -240,8 +240,8 @@ auto AudioSettings::display() const -> void {
     m_settingsDialog.showLoopback(m_pending.m_loopback);
 }
 
-auto AudioSettings::canPairDevices([[maybe_unused]] const std::optional<AudioDeviceSummary>& input,
-                                   [[maybe_unused]] const std::optional<AudioDeviceSummary>& output) const -> bool {
+auto AudioSettingsManager::canPairDevices([[maybe_unused]] const std::optional<AudioDeviceSummary>& input,
+                                          [[maybe_unused]] const std::optional<AudioDeviceSummary>& output) const -> bool {
 #ifdef _WIN32
     if (not input.has_value() or not output.has_value() or input->m_deviceName == output->m_deviceName)
         return true;
