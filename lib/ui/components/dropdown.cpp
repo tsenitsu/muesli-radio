@@ -287,11 +287,14 @@ auto DropdownButton::mouseDown(const visage::MouseEvent&) -> void {
         m_popup = nullptr;
     }
 
-    m_menuOpen = true;
-
     if (m_onMenuOpen) {
         items(m_onMenuOpen());
     }
+
+    if (m_items.empty())
+        return;
+
+    m_menuOpen = true;
 
     auto* top { topParentFrame() };
     const visage::Bounds b { top->relativeBounds(this) };
@@ -304,12 +307,6 @@ auto DropdownButton::mouseDown(const visage::MouseEvent&) -> void {
 
     m_popup->setOnTop(true);
     m_popup->setBounds(top->bounds());
-
-    // Popup needs to be created otherwise button will always be selected
-    if (m_items.empty()) {
-        closePopup();
-        return;
-    }
 
     redraw();
 }
