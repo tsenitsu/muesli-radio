@@ -52,7 +52,7 @@ struct resumable_task_promise {
     static auto initial_suspend() noexcept -> std::suspend_always { return {}; }
     static auto final_suspend() noexcept -> std::suspend_always { return {}; }
 
-    static auto unhandled_exception() noexcept -> void {}
+    auto unhandled_exception() noexcept -> void { m_promise.set_exception(std::current_exception()); }
 
     auto return_value(Res&& value) -> void { m_promise.set_value(std::forward<Res>(value));  }
 
@@ -68,7 +68,7 @@ struct resumable_task_promise<void> {
     static auto initial_suspend() noexcept -> std::suspend_always { return {}; }
     static auto final_suspend() noexcept -> std::suspend_always { return {}; }
 
-    static auto unhandled_exception() noexcept -> void {}
+    auto unhandled_exception() noexcept -> void { m_promise.set_exception(std::current_exception()); }
 
     auto return_void() -> void { m_promise.set_value();  }
 

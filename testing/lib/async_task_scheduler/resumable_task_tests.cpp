@@ -104,3 +104,30 @@ TEST(ResumableTask, result) {
     auto thread1 { std::jthread { std::jthread { [&] { while (not taskCheckResult->done()) (*taskCheckResult)(); } } } };
     EXPECT_EQ(task1Result.get(), "Task 1");
 }
+
+ResumableTask<void> failingTask(const bool fail) {
+    if (fail)
+        throw std::runtime_error { "failed" };
+
+    co_return;
+}
+
+ResumableTask<int> failingTaskWithValue(const bool fail) {
+    if (fail)
+        throw std::runtime_error { "failed" };
+
+    co_return 0;
+}
+
+// With and without a value: each has a promise of its own
+TEST(ResumableTask, resultPassesOnWhatTheTaskThrows) {
+    auto task { failingTask(true) };
+    auto taskWithValue { failingTaskWithValue(true) };
+    task();
+    taskWithValue();
+
+    // Otherwise get() would wait forever
+    ASSERT_TRUE(task.result().ready() and taskWithValue.result().ready());
+    EXPECT_THROW(task.result().get(), std::runtime_error);
+    EXPECT_THROW(std::ignore = taskWithValue.result().get(), std::runtime_error);
+}
