@@ -11,8 +11,8 @@ namespace managers {
 
 // Where an input strip's routing is in the lists. It starts on "No audio", the first of each
 struct InputStripState {
-    unsigned int fromRoutingIndex { 0 };
-    unsigned int toRoutingIndex { 0 };
+    unsigned int m_fromRoutingIndex { 0 };
+    unsigned int m_toRoutingIndex { 0 };
 };
 
 // The main window's mixer: a strip per input channel, then one per output pair, with their routing and the meter of the device

@@ -84,21 +84,21 @@ auto MixerManager::addInputStrips() -> void {
             },
             [this] { return makeRoutingItems(m_inputRoutingList); },
             [this, i](unsigned int id, std::string_view) {
-                m_inputStripStates[i].fromRoutingIndex = id;
+                m_inputStripStates[i].m_fromRoutingIndex = id;
                 m_stripLevels[i] = routedLevels(*m_inputRoutingList[id], m_inputLevels, UNROUTED_INPUT_LEVELS);
                 m_appController.inputChannelRouting(
                     std::make_pair(
                         *m_inputRoutingList[id],
-                        *m_outputRoutingList[m_inputStripStates[i].toRoutingIndex]),
+                        *m_outputRoutingList[m_inputStripStates[i].m_toRoutingIndex]),
                     static_cast<audio_engine::audio_device::ChannelCount_t>(i));
                 return true;
             },
             [this] { return makeRoutingItems(m_outputRoutingList); },
             [this, i](unsigned int id, std::string_view) {
-                m_inputStripStates[i].toRoutingIndex = id;
+                m_inputStripStates[i].m_toRoutingIndex = id;
                 m_appController.inputChannelRouting(
                     std::make_pair(
-                        *m_inputRoutingList[m_inputStripStates[i].fromRoutingIndex],
+                        *m_inputRoutingList[m_inputStripStates[i].m_fromRoutingIndex],
                         *m_outputRoutingList[id]),
                     static_cast<audio_engine::audio_device::ChannelCount_t>(i));
                 return true;
