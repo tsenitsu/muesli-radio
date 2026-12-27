@@ -5,7 +5,7 @@ import std;
 import main_window;
 import settings_dialog;
 import app_controller;
-import mixer_section_manager;
+import mixer_manager;
 import audio_settings_manager;
 import recording_settings_manager;
 
@@ -31,7 +31,7 @@ private:
     std::unique_ptr<ui::components::MainWindow> m_mainWindow;
     std::unique_ptr<ui::components::SettingsDialog> m_settingsDialog;
     // Made once the controller works: none of them without it
-    std::unique_ptr<MixerSectionManager> m_mixerSectionManager;
+    std::unique_ptr<MixerManager> m_mixerManager;
     std::unique_ptr<AudioSettingsManager> m_audioSettingsManager;
     std::unique_ptr<RecordingSettingsManager> m_recordingSettingsManager;
 };

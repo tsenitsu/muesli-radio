@@ -1,4 +1,4 @@
-module mixer_section_manager;
+module mixer_manager;
 
 import dropdown;
 
@@ -29,7 +29,7 @@ auto routedLevels(const audio_engine::audio_mixer::ChannelRouting& routing, cons
     return deviceLevels.subspan(routing.m_leftMono.value(), routing.isStereo() ? 2 : 1);
 }
 
-MixerSectionManager::MixerSectionManager(AppController& appController, const ui::components::MainWindow& mainWindow)
+MixerManager::MixerManager(AppController& appController, const ui::components::MainWindow& mainWindow)
  :  m_appController { appController },
     m_mainWindow { mainWindow },
     m_inputLevels {},
@@ -46,8 +46,8 @@ MixerSectionManager::MixerSectionManager(AppController& appController, const ui:
     });
 }
 
-auto MixerSectionManager::show(const audio_engine::audio_device::ChannelCount_t inputChannels,
-                               const audio_engine::audio_device::ChannelCount_t outputChannels) -> void {
+auto MixerManager::show(const audio_engine::audio_device::ChannelCount_t inputChannels,
+                        const audio_engine::audio_device::ChannelCount_t outputChannels) -> void {
     hide();
 
     m_inputLevels.assign(inputChannels, 0.f);
@@ -60,7 +60,7 @@ auto MixerSectionManager::show(const audio_engine::audio_device::ChannelCount_t 
     addOutputStrips();
 }
 
-auto MixerSectionManager::hide() -> void {
+auto MixerManager::hide() -> void {
     m_mainWindow.clearMixer();
 
     m_inputLevels.clear();
@@ -71,7 +71,7 @@ auto MixerSectionManager::hide() -> void {
     m_outputRoutingList.clear();
 }
 
-auto MixerSectionManager::addInputStrips() -> void {
+auto MixerManager::addInputStrips() -> void {
     for (std::size_t i { 0 }; i < m_inputLevels.size(); ++i) {
         m_stripLevels.emplace_back(UNROUTED_INPUT_LEVELS);
         m_mainWindow.addInputStrip(
@@ -106,7 +106,7 @@ auto MixerSectionManager::addInputStrips() -> void {
     }
 }
 
-auto MixerSectionManager::addOutputStrips() -> void {
+auto MixerManager::addOutputStrips() -> void {
     for (std::size_t i { 0 }; i < m_outputLevels.size() / 2; ++i) {
         m_stripLevels.emplace_back(UNROUTED_OUTPUT_LEVELS);
         m_mainWindow.addOutputStrip(

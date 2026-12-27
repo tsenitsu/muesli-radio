@@ -6,7 +6,7 @@ UiManager::UiManager(std::expected<AppController*, std::string>&& appController)
  :  m_appController { nullptr },
     m_mainWindow { std::make_unique<ui::components::MainWindow>() },
     m_settingsDialog { std::make_unique<ui::components::SettingsDialog>() },
-    m_mixerSectionManager { nullptr },
+    m_mixerManager { nullptr },
     m_audioSettingsManager { nullptr },
     m_recordingSettingsManager { nullptr } {
 
@@ -30,8 +30,8 @@ UiManager::UiManager(std::expected<AppController*, std::string>&& appController)
         return;
     }
 
-    m_mixerSectionManager = std::make_unique<MixerSectionManager>(*m_appController, *m_mainWindow);
-    m_audioSettingsManager = std::make_unique<AudioSettingsManager>(*m_appController, currentAudioDriver.value(), *m_mainWindow, *m_settingsDialog, *m_mixerSectionManager);
+    m_mixerManager = std::make_unique<MixerManager>(*m_appController, *m_mainWindow);
+    m_audioSettingsManager = std::make_unique<AudioSettingsManager>(*m_appController, currentAudioDriver.value(), *m_mainWindow, *m_settingsDialog, *m_mixerManager);
     m_recordingSettingsManager = std::make_unique<RecordingSettingsManager>(*m_appController, *m_settingsDialog);
 
     setupSettingsDialog();
@@ -94,7 +94,7 @@ auto UiManager::showReaction(const Reaction& reaction) -> void {
     }
 
     if (reaction.m_closeDevices) {
-        m_mixerSectionManager->hide();
+        m_mixerManager->hide();
     }
 
     for (const auto& message : reaction.m_messages) {

@@ -37,11 +37,11 @@ constexpr std::string_view NO_DEVICE { "No device" };
 
 AudioSettingsManager::AudioSettingsManager(AppController& appController, const audio_engine::audio_driver::AudioDriver audioDriver,
                                            const ui::components::MainWindow& mainWindow, const ui::components::SettingsDialog& settingsDialog,
-                                           MixerSectionManager& mixerSectionManager)
+                                           MixerManager& mixerManager)
  :  m_appController { appController },
     m_mainWindow { mainWindow },
     m_settingsDialog { settingsDialog },
-    m_mixerSectionManager { mixerSectionManager },
+    m_mixerManager { mixerManager },
     m_inputDevices {},
     m_outputDevices {},
     m_pending {},
@@ -75,7 +75,7 @@ auto AudioSettingsManager::apply() -> bool {
 
         // The previous devices closed on the way: their strips go with them. Otherwise the UI stays as it was
         if (not m_appController.areDevicesOpen())
-            m_mixerSectionManager.hide();
+            m_mixerManager.hide();
 
         return false;
     }
@@ -83,7 +83,7 @@ auto AudioSettingsManager::apply() -> bool {
     m_applied = m_pending;
 
     const auto channels { [](const std::optional<AudioDeviceSummary>& device) { return device.has_value() ? device->m_channels : 0u; } };
-    m_mixerSectionManager.show(channels(m_applied.m_inputDevice), channels(m_applied.m_outputDevice));
+    m_mixerManager.show(channels(m_applied.m_inputDevice), channels(m_applied.m_outputDevice));
     m_mainWindow.postToast("Device(s) opened");
     return true;
 }
@@ -112,7 +112,7 @@ auto AudioSettingsManager::setupDriverDropdown(const audio_engine::audio_driver:
             }
 
             // No devices are open anymore, and the selections made for the previous driver go
-            m_mixerSectionManager.hide();
+            m_mixerManager.hide();
             m_inputDevices.clear();
             m_outputDevices.clear();
             m_pending = AudioSelection {};

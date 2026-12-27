@@ -7,7 +7,7 @@ import settings_dialog;
 import audio_device;
 import audio_driver;
 import app_controller;
-import mixer_section_manager;
+import mixer_manager;
 
 namespace managers {
 
@@ -29,7 +29,7 @@ export class AudioSettingsManager final {
 public:
     AudioSettingsManager(AppController& appController, audio_engine::audio_driver::AudioDriver audioDriver,
                          const ui::components::MainWindow& mainWindow, const ui::components::SettingsDialog& settingsDialog,
-                         MixerSectionManager& mixerSectionManager);
+                         MixerManager& mixerManager);
 
     // Opens the devices selected, unless they are open already. Returns whether they are, after telling the user why not
     [[nodiscard]] auto apply() -> bool;
@@ -54,7 +54,7 @@ private:
     AppController& m_appController;
     const ui::components::MainWindow& m_mainWindow;
     const ui::components::SettingsDialog& m_settingsDialog;
-    MixerSectionManager& m_mixerSectionManager;
+    MixerManager& m_mixerManager;
     // The devices their menus listed last
     std::vector<audio_engine::audio_device::AudioDeviceSummary> m_inputDevices;
     std::vector<audio_engine::audio_device::AudioDeviceSummary> m_outputDevices;
