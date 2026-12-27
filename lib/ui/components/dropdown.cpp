@@ -200,16 +200,13 @@ auto DropdownButton::onMenuOpen(std::function<std::vector<MenuItem>()> onMenuOpe
 }
 
 auto DropdownButton::popupSelected(const unsigned int id, std::string_view label) -> void {
-    // Copied before the callback runs: the label points into the popup's items, which resetting this dropdown destroys
-    const std::string selectedLabel { label };
-
     closePopup();
 
-    if (m_onSelection and not m_onSelection(id, selectedLabel))
+    if (m_onSelection and not m_onSelection(id, label))
         return;
 
     m_selectedId = id;
-    m_text = selectedLabel;
+    m_text = label;
     redraw();
 }
 
