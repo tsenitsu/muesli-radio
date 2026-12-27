@@ -1045,17 +1045,4 @@ auto AsioLibraryWrapper::logMessage(const logger::LogLevel level, const std::str
     m_logCallback(level, "ASIO", message);
 }
 
-template<>
-auto makeAudioLibraryWrapper<AsioLibraryWrapper>(const LogCallback& logCallback, audio_driver::AudioDriver audioDriver, BackendEvents& backendEvents) -> std::expected<std::unique_ptr<AudioLibraryWrapper>, std::string> {
-    std::unique_ptr<AsioLibraryWrapper> asioLibraryWrapper { nullptr };
-
-    try {
-        asioLibraryWrapper = std::make_unique<AsioLibraryWrapper>(logCallback, audioDriver, backendEvents);
-    } catch (const std::exception& e) {
-        return std::unexpected { std::format("ASIO library wrapper creation error: {}", e.what()) };
-    }
-
-    return asioLibraryWrapper;
-}
-
 }

@@ -101,7 +101,4 @@ private:
     bool m_alignedStaging { false };
 };
 
-template<>
-[[nodiscard]] auto makeAudioLibraryWrapper<AsioLibraryWrapper>(const LogCallback& logCallback, audio_driver::AudioDriver audioDriver, BackendEvents& backendEvents) -> std::expected<std::unique_ptr<AudioLibraryWrapper>, std::string>;
-
 }

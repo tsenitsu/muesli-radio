@@ -5,6 +5,16 @@ import audio_engine;
 
 using namespace audio_engine;
 
+TEST(MiniaudioLibraryWrapperTests, makeAudioLibraryWrapper) {
+    audio_library_wrapper::BackendEvents backendEvents {};
+
+    const auto wrapperResult { audio_library_wrapper::makeAudioLibraryWrapper<audio_library_wrapper::MiniaudioLibraryWrapper>(
+                                   [] (auto, auto, auto) {}, static_cast<audio_driver::AudioDriver>(55), backendEvents) };
+
+    ASSERT_FALSE(wrapperResult.has_value());
+    EXPECT_EQ(wrapperResult.error(), "Error initializing the audio engine: Audio driver unknown");
+}
+
 // miniaudio's null backend has one device of each type
 TEST(MiniaudioLibraryWrapperTests, probeDevices) {
     audio_library_wrapper::BackendEvents backendEvents {};

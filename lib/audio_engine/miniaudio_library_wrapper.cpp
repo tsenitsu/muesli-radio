@@ -333,23 +333,4 @@ auto MiniaudioLibraryWrapper::miniaudioNotificationCallback(const ma_device_noti
     }
 }
 
-template<>
-auto makeAudioLibraryWrapper<MiniaudioLibraryWrapper>(const LogCallback& logCallback, audio_driver::AudioDriver audioDriver, BackendEvents& backendEvents) -> std::expected<std::unique_ptr<AudioLibraryWrapper>, std::string> {
-    auto errorMessage { std::string { "Miniaudio library wrapper creation error:" } };
-
-    if (const auto api { toBackend(audioDriver) }; not api.has_value()) {
-        return std::unexpected { std::format("{} {}", errorMessage, api.error())};
-    }
-
-    std::unique_ptr<MiniaudioLibraryWrapper> miniaudioLibraryWrapper { nullptr };
-
-    try {
-        miniaudioLibraryWrapper = std::make_unique<MiniaudioLibraryWrapper>(logCallback, audioDriver, backendEvents);
-    } catch (const std::exception& e) {
-        return std::unexpected { std::format("{} {}", errorMessage, e.what()) };
-    }
-
-    return miniaudioLibraryWrapper;
-}
-
 }

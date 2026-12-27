@@ -66,7 +66,11 @@ protected:
 
 export template <class T> requires std::derived_from<T, AudioLibraryWrapper>
 [[nodiscard]] auto makeAudioLibraryWrapper(const LogCallback& logCallback, audio_driver::AudioDriver audioDriver, BackendEvents& backendEvents) -> std::expected<std::unique_ptr<AudioLibraryWrapper>, std::string> {
-    return std::make_unique<T>(logCallback, audioDriver, backendEvents);
+    try {
+        return std::make_unique<T>(logCallback, audioDriver, backendEvents);
+    } catch (const std::exception& e) {
+        return std::unexpected { std::string { e.what() } };
+    }
 }
 
 }

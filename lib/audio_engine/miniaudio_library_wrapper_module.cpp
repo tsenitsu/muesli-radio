@@ -51,7 +51,4 @@ private:
     std::atomic<bool> m_isStopping;
 };
 
-template<>
-[[nodiscard]] auto makeAudioLibraryWrapper<MiniaudioLibraryWrapper>(const LogCallback& logCallback, audio_driver::AudioDriver audioDriver, BackendEvents& backendEvents) -> std::expected<std::unique_ptr<AudioLibraryWrapper>, std::string>;
-
 }
