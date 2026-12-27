@@ -59,27 +59,27 @@ public:
                                      ae::audio_device::ChannelCount_t firstChannel) -> ats::Result<std::expected<std::size_t, std::string>>;
     [[nodiscard]] auto disconnect(std::size_t connection) -> ats::Result<void>;
 
-    [[nodiscard]] auto inputChannelName(std::string channelName, ae::audio_device::ChannelCount_t channelCount) -> ats::Result<void>;
-    [[nodiscard]] auto inputChannelName(ae::audio_device::ChannelCount_t channelCount) -> ats::Result<std::string>;
+    [[nodiscard]] auto inputChannelName(std::string channelName, ae::audio_device::ChannelCount_t channel) -> ats::Result<void>;
+    [[nodiscard]] auto inputChannelName(ae::audio_device::ChannelCount_t channel) -> ats::Result<std::string>;
 
-    [[nodiscard]] auto outputChannelName(std::string channelName, ae::audio_device::ChannelCount_t channelCount) -> ats::Result<void>;
-    [[nodiscard]] auto outputChannelName(ae::audio_device::ChannelCount_t channelCount) -> ats::Result<std::string>;
+    [[nodiscard]] auto outputChannelName(std::string channelName, ae::audio_device::ChannelCount_t channel) -> ats::Result<void>;
+    [[nodiscard]] auto outputChannelName(ae::audio_device::ChannelCount_t channel) -> ats::Result<std::string>;
 
     // The hot path, down to outputLevels(): atomics, read and written on the caller's thread, while a stream changes too:
     // the mixer and the stats the levels come from are made once, and a stream change only starts them over
-                  auto inputChannelGain(float gain, ae::audio_device::ChannelCount_t channelCount) const -> void;
-    [[nodiscard]] auto inputChannelGain(ae::audio_device::ChannelCount_t channelCount) const -> float;
+                  auto inputChannelGain(float gain, ae::audio_device::ChannelCount_t channel) const -> void;
+    [[nodiscard]] auto inputChannelGain(ae::audio_device::ChannelCount_t channel) const -> float;
 
-                  auto outputChannelGain(float gain, ae::audio_device::ChannelCount_t channelCount) const -> void;
-    [[nodiscard]] auto outputChannelGain(ae::audio_device::ChannelCount_t channelCount) const -> float;
+                  auto outputChannelGain(float gain, ae::audio_device::ChannelCount_t channel) const -> void;
+    [[nodiscard]] auto outputChannelGain(ae::audio_device::ChannelCount_t channel) const -> float;
 
                   auto inputChannelRouting(std::pair<ae::audio_mixer::ChannelRouting, ae::audio_mixer::ChannelRouting> routing,
-                      ae::audio_device::ChannelCount_t channelCount) const -> void;
-    [[nodiscard]] auto inputChannelRouting(ae::audio_device::ChannelCount_t channelCount) const ->
+                      ae::audio_device::ChannelCount_t channel) const -> void;
+    [[nodiscard]] auto inputChannelRouting(ae::audio_device::ChannelCount_t channel) const ->
         std::pair<ae::audio_mixer::ChannelRouting,ae::audio_mixer::ChannelRouting>;
 
-                  auto outputChannelRouting(ae::audio_mixer::ChannelRouting routing, ae::audio_device::ChannelCount_t channelCount) const -> void;
-    [[nodiscard]] auto outputChannelRouting(ae::audio_device::ChannelCount_t channelCount) const -> ae::audio_mixer::ChannelRouting;
+                  auto outputChannelRouting(ae::audio_mixer::ChannelRouting routing, ae::audio_device::ChannelCount_t channel) const -> void;
+    [[nodiscard]] auto outputChannelRouting(ae::audio_device::ChannelCount_t channel) const -> ae::audio_mixer::ChannelRouting;
 
                   auto inputLevels(std::span<float> inputLevels) const -> void;
                   auto outputLevels(std::span<float> outputLevels) const -> void;

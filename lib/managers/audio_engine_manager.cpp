@@ -106,58 +106,58 @@ auto AudioEngineManager::disconnect(const std::size_t connection) -> ats::Result
     return enqueue([this, connection] () { m_audioEngine->disconnect(connection); });
 }
 
-auto AudioEngineManager::inputChannelName(std::string channelName, const ae::audio_device::ChannelCount_t channelCount) -> ats::Result<void> {
-    return enqueue([this, name = std::move(channelName), channelCount] () {
-        m_audioEngine->audioMixer()->inputName(utils::sanitizeFileName(name), channelCount);
+auto AudioEngineManager::inputChannelName(std::string channelName, const ae::audio_device::ChannelCount_t channel) -> ats::Result<void> {
+    return enqueue([this, name = std::move(channelName), channel] () {
+        m_audioEngine->audioMixer()->inputName(utils::sanitizeFileName(name), channel);
     });
 }
 
-auto AudioEngineManager::inputChannelName(const ae::audio_device::ChannelCount_t channelCount) -> ats::Result<std::string> {
-    return enqueue([this, channelCount] () { return m_audioEngine->audioMixer()->inputName(channelCount); });
+auto AudioEngineManager::inputChannelName(const ae::audio_device::ChannelCount_t channel) -> ats::Result<std::string> {
+    return enqueue([this, channel] () { return m_audioEngine->audioMixer()->inputName(channel); });
 }
 
-auto AudioEngineManager::outputChannelName(std::string channelName, const ae::audio_device::ChannelCount_t channelCount) -> ats::Result<void> {
-    return enqueue([this, name = std::move(channelName), channelCount] () {
-        m_audioEngine->audioMixer()->outputName(utils::sanitizeFileName(name), channelCount);
+auto AudioEngineManager::outputChannelName(std::string channelName, const ae::audio_device::ChannelCount_t channel) -> ats::Result<void> {
+    return enqueue([this, name = std::move(channelName), channel] () {
+        m_audioEngine->audioMixer()->outputName(utils::sanitizeFileName(name), channel);
     });
 }
 
-auto AudioEngineManager::outputChannelName(const ae::audio_device::ChannelCount_t channelCount) -> ats::Result<std::string> {
-    return enqueue([this, channelCount] () { return m_audioEngine->audioMixer()->outputName(channelCount); });
+auto AudioEngineManager::outputChannelName(const ae::audio_device::ChannelCount_t channel) -> ats::Result<std::string> {
+    return enqueue([this, channel] () { return m_audioEngine->audioMixer()->outputName(channel); });
 }
 
-auto AudioEngineManager::inputChannelGain(const float gain, const ae::audio_device::ChannelCount_t channelCount) const -> void {
-    m_audioEngine->audioMixer()->inputGain(gain, channelCount);
+auto AudioEngineManager::inputChannelGain(const float gain, const ae::audio_device::ChannelCount_t channel) const -> void {
+    m_audioEngine->audioMixer()->inputGain(gain, channel);
 }
 
-auto AudioEngineManager::inputChannelGain(const ae::audio_device::ChannelCount_t channelCount) const -> float {
-    return m_audioEngine->audioMixer()->inputGain(channelCount);
+auto AudioEngineManager::inputChannelGain(const ae::audio_device::ChannelCount_t channel) const -> float {
+    return m_audioEngine->audioMixer()->inputGain(channel);
 }
 
-auto AudioEngineManager::outputChannelGain(const float gain, const ae::audio_device::ChannelCount_t channelCount) const -> void {
-    m_audioEngine->audioMixer()->outputGain(gain, channelCount);
+auto AudioEngineManager::outputChannelGain(const float gain, const ae::audio_device::ChannelCount_t channel) const -> void {
+    m_audioEngine->audioMixer()->outputGain(gain, channel);
 }
 
-auto AudioEngineManager::outputChannelGain(const ae::audio_device::ChannelCount_t channelCount) const -> float {
-    return m_audioEngine->audioMixer()->outputGain(channelCount);
+auto AudioEngineManager::outputChannelGain(const ae::audio_device::ChannelCount_t channel) const -> float {
+    return m_audioEngine->audioMixer()->outputGain(channel);
 }
 
 auto AudioEngineManager::inputChannelRouting(const std::pair<ae::audio_mixer::ChannelRouting, ae::audio_mixer::ChannelRouting> routing,
-    const ae::audio_device::ChannelCount_t channelCount) const -> void {
-    m_audioEngine->audioMixer()->inputRouting(routing, channelCount);
+    const ae::audio_device::ChannelCount_t channel) const -> void {
+    m_audioEngine->audioMixer()->inputRouting(routing, channel);
 }
 
-auto AudioEngineManager::inputChannelRouting(const ae::audio_device::ChannelCount_t channelCount) const ->
+auto AudioEngineManager::inputChannelRouting(const ae::audio_device::ChannelCount_t channel) const ->
     std::pair<ae::audio_mixer::ChannelRouting, ae::audio_mixer::ChannelRouting> {
-    return m_audioEngine->audioMixer()->inputRouting(channelCount);
+    return m_audioEngine->audioMixer()->inputRouting(channel);
 }
 
-auto AudioEngineManager::outputChannelRouting(const ae::audio_mixer::ChannelRouting routing, const ae::audio_device::ChannelCount_t channelCount) const -> void {
-    m_audioEngine->audioMixer()->outputRouting(routing, channelCount);
+auto AudioEngineManager::outputChannelRouting(const ae::audio_mixer::ChannelRouting routing, const ae::audio_device::ChannelCount_t channel) const -> void {
+    m_audioEngine->audioMixer()->outputRouting(routing, channel);
 }
 
-auto AudioEngineManager::outputChannelRouting(const ae::audio_device::ChannelCount_t channelCount) const -> ae::audio_mixer::ChannelRouting {
-    return m_audioEngine->audioMixer()->outputRouting(channelCount);
+auto AudioEngineManager::outputChannelRouting(const ae::audio_device::ChannelCount_t channel) const -> ae::audio_mixer::ChannelRouting {
+    return m_audioEngine->audioMixer()->outputRouting(channel);
 }
 
 auto AudioEngineManager::inputLevels(std::span<float> inputLevels) const -> void {
