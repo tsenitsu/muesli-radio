@@ -1,4 +1,4 @@
-export module audio_channel;
+export module mixer_channel;
 
 import std;
 

@@ -10,7 +10,7 @@ export import asio_library_wrapper;
 #endif
 export import audio_buffer;
 export import audio_mixer;
-export import audio_channel;
+export import mixer_channel;
 export import channel_routing;
 export import ring_audio_buffer;
 export import audio_format;

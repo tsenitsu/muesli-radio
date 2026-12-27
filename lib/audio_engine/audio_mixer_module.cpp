@@ -2,7 +2,7 @@ export module audio_mixer;
 
 import std;
 
-import audio_channel;
+import mixer_channel;
 import channel_routing;
 import audio_device;
 import audio_buffer;

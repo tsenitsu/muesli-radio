@@ -3,7 +3,7 @@
 import std;
 
 import channel_routing;
-import audio_channel;
+import mixer_channel;
 import audio_mixer;
 import audio_device;
 import audio_buffer;
