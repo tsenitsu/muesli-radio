@@ -91,7 +91,7 @@ TEST(ResumableTask, movingKeepsDependencies) {
     EXPECT_TRUE(thirdTask->areDependenciesMet());
 }
 
-// Do not use references otherwise, when the coroutine is resumed after suspension, there will be no value
+// taskName by value: a reference would dangle once the coroutine is resumed after its suspension
 ResumableTask<std::string> makeString(std::string taskName, const int taskNumber) {
     co_await std::suspend_always {};
     co_return std::format("{} {}", taskName, taskNumber);

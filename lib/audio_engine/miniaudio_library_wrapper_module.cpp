@@ -27,15 +27,8 @@ public:
     [[nodiscard]] auto isStreamRunning() const -> bool override;
 
 private:
-    // miniaudioLogCallback, miniaudioAudioCallback and miniaudioNotificationCallback are static member functions
-    // rather than free functions declared as friends. The standard guarantees that
-    // a friend of a derived class can access protected members inherited from a
-    // base class defined in a different module, and Clang 22 enforces this correctly.
-    // GCC 16, however, fails to carry friend grants from the module interface unit
-    // into the implementation unit in this scenario, producing a spurious
-    // "protected within this context" error. Static member functions sidestep the
-    // bug entirely: they have unconditional access to all inherited protected
-    // members with no module boundary involved.
+    // Static member functions rather than friends, for a GCC 16 bug: it doesn't let a friend use the protected members
+    // inherited from AudioLibraryWrapper
     static auto miniaudioLogCallback(void* userData,
                                      ma_uint32 miniaudioLogLevel,
                                      const char* logMessage) -> void;

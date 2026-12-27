@@ -104,7 +104,6 @@ public:
             return true;
         }
 
-        // Pre‑size the output buffer
         buffer.resize(m_channels, availableFrames);
 
         auto remaining { availableFrames };

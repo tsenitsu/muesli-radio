@@ -46,11 +46,10 @@ public:
     auto outputGain(const T gain, const audio_device::ChannelCount_t channel) -> void { if (not mixerChannelExists(channel, m_outputChannels)) { return; } m_outputChannels[channel]->gain(gain); }
     [[nodiscard]] auto outputGain(const audio_device::ChannelCount_t channel) const -> T { return mixerChannelExists(channel, m_outputChannels)? m_outputChannels[channel]->gain() : T {}; }
 
-    // We assume routing has been validated by makeChannelRouting(). The output routing is stereo or none, never mono
+    // Routings are valid, as makeChannelRouting() makes them. Those to the outputs are stereo or none: a mono one is ignored
     auto inputRouting(const std::pair<ChannelRouting, ChannelRouting>& routing, const audio_device::ChannelCount_t channel) -> void { if (not mixerChannelExists(channel, m_inputChannels) or routing.second.isMono()) { return; } m_inputChannels[channel]->routing(routing); }
     [[nodiscard]] auto inputRouting(const audio_device::ChannelCount_t channel) const -> std::pair<ChannelRouting, ChannelRouting> { return mixerChannelExists(channel, m_inputChannels)? m_inputChannels[channel]->routing() : std::make_pair(ChannelRouting {}, ChannelRouting {}); }
 
-    // outputRouting is stereo or none, never mono
     auto outputRouting(const ChannelRouting& routing, const audio_device::ChannelCount_t channel) -> void { if (not mixerChannelExists(channel, m_outputChannels) or routing.isMono()) { return; } m_outputChannels[channel]->routing(std::make_pair(ChannelRouting {}, routing)); }
     [[nodiscard]] auto outputRouting(const audio_device::ChannelCount_t channel) const -> ChannelRouting { return mixerChannelExists(channel, m_outputChannels)? m_outputChannels[channel]->routing().second : ChannelRouting {}; }
 
@@ -73,21 +72,17 @@ public:
         const bool inputIsStereo { not input.m_right.empty() };
         const bool outputIsStereo { not output.m_right.empty() };
 
-        // Both stereo
         if (inputIsStereo and outputIsStereo) {
             std::ranges::transform(input.m_leftMono, output.m_leftMono, output.m_leftMono.begin(), std::plus {});
             std::ranges::transform(input.m_right, output.m_right, output.m_right.begin(), std::plus {});
-        // Stereo input and mono output
         } else if (inputIsStereo and not outputIsStereo) {
             // The average of left and right, added to what the output already holds
             for (auto&& [left, right, mono] : std::views::zip(input.m_leftMono, input.m_right, output.m_leftMono)) {
                 mono += (left + right) / T { 2 };
             }
-        // Mono input and stereo output
         } else if (not inputIsStereo and outputIsStereo) {
             std::ranges::transform(input.m_leftMono, output.m_leftMono, output.m_leftMono.begin(), std::plus {});
             std::ranges::transform(input.m_leftMono, output.m_right, output.m_right.begin(), std::plus {});
-        // Both mono
         } else {
             std::ranges::transform(input.m_leftMono, output.m_leftMono, output.m_leftMono.begin(), std::plus {});
         }

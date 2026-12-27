@@ -56,7 +56,7 @@ export [[nodiscard]] auto react(SessionState state, event_flags::Events backendE
                                 event_flags::Events loggingEvents) -> std::pair<SessionState, Reaction>;
 
 // Coordinates the managers for the UI: owns them, runs what spans several of them, and reacts to their events. On the UI
-// thread, which waits for the managers' results as before, except on the hot path, down to outputLevels()
+// thread, which waits for the managers' results, except on the hot path, down to outputLevels()
 export class AppController final {
 public:
     AppController(std::unique_ptr<LoggerManager> loggerManager, std::unique_ptr<AudioEngineManager> audioEngineManager,

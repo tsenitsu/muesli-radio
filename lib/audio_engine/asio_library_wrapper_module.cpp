@@ -82,8 +82,8 @@ private:
     AsioDriver m_driver { nullptr };
     bool m_isStreamRunning { false };
 
-    // The devices of the drivers found so far. A driver is loaded only the first time it is found, as RtAudio did,
-    // because loading some drivers is slow; and no driver is loaded while a stream is open
+    // The devices of the drivers found so far. A driver is loaded only the first time it is found, because loading some
+    // drivers is slow; and no driver is loaded while a stream is open
     std::vector<audio_device::AudioDevice> m_deviceCache {};
 
     // One per channel of the open stream, the inputs first: the driver's double buffers and the type of their samples

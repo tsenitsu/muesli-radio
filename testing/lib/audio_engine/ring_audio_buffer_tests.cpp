@@ -340,7 +340,6 @@ TEST(RingAudioBuffer, reset) {
     inputBuffer->copyFromRawBuffer(input.data(), 2, 4, true);
     ASSERT_TRUE(rb.enqueue(*inputBuffer));
 
-    // Reset before draining — simulates stopping a recording with unread backlog still in the buffer
     rb.reset();
 
     // After reset, there should be nothing to dequeue

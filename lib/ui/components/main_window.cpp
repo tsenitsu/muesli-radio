@@ -193,7 +193,7 @@ auto MainWindow::MainWindowImplementation::postToast(std::string_view message) -
 auto MainWindow::MainWindowImplementation::resize() -> void {
     const float totalW { m_applicationWindow.width() };
 
-    // Protect against asynchronous mapping traps on Linux
+    // On Windows, a minimized window has no size
     if (totalW <= 0.0f or m_applicationWindow.height() <= 0.0f) {
         return;
     }

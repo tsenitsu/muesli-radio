@@ -891,7 +891,7 @@ auto AsioLibraryWrapper::refreshDeviceCache() -> void {
         }
     }
 
-    // ASIO has no default device: as RtAudio did, the first input and the first output are the defaults
+    // ASIO has no default device: the first input and the first output are the defaults
     for (auto& device : devices) {
         device.m_isDefault = false;
     }

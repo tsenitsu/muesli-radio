@@ -329,7 +329,6 @@ auto AudioEngine::processOutput(audio_buffer::AudioBuffer<float>& buffer) const 
 
         routedChannels.set(outputRouting.m_leftMono.value()).set(outputRouting.m_right.value());
 
-        // Input routing is same as output for output channels, checking output.
         auto outputBufferView { buffer.view(outputRouting.m_leftMono.value(), outputRouting.m_right, m_firstOutputChannel) };
 
         // In place processing

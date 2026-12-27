@@ -53,7 +53,6 @@ auto ToastPopup::draw(visage::Canvas& canvas) -> void {
     // The bar in whole pixels, as the text starts below it: text that starts between two pixels is blurred and loses its bottom
     const float barH { std::floor(BAR_H * dpiScale()) / dpiScale() };
 
-    // 1. Draw Background & Border
     canvas.setColor(m_isHovered ? colors::ComponentBackgroundHover : colors::ComponentBackground);
     // The whole frame in pixels: its width() and height() can end between two, where the outline would be blurred or cut
     canvas.roundedRectangle(0, 0, 100_vw, 100_vh, 4.f);
@@ -61,12 +60,10 @@ auto ToastPopup::draw(visage::Canvas& canvas) -> void {
     canvas.setColor(colors::ComponentBorder);
     canvas.roundedRectangleBorder(0, 0, 100_vw, 100_vh, 4.f, 1.f);
 
-    // 2. Draw Progress Bar
     canvas.setColor(visage::Color(1.0f, 1.0f, 1.0f, 1.0f));
     const float barWidth { w * (1.0f - m_progress) };
     canvas.fill(0, 0, barWidth, barH);
 
-    // 3. Draw the 'X' with the font, as the "×" glyph
     canvas.setColor(m_isHovered ? colors::ComponentTextPrimary : colors::ComponentTextSecondary);
     const visage::Font closeFont(bodyH * 0.50f, fonts::jetbrainsMonoRegular, dpiScale());
 
@@ -75,7 +72,6 @@ auto ToastPopup::draw(visage::Canvas& canvas) -> void {
     const float closeX { std::round((bodyH - closeFont.stringWidth(closeGlyph.toUtf32())) * 0.5f * dpiScale()) / dpiScale() };
     canvas.text(closeGlyph, closeFont, visage::Font::kLeft, closeX, barH, bodyH - closeX, bodyH);
 
-    // 4. Draw Message Text
     canvas.setColor(colors::ComponentTextPrimary);
     const visage::Font font(bodyH * 0.45f, fonts::jetbrainsMonoRegular);
     canvas.text(visage::String(m_message.c_str()), font, visage::Font::kLeft, bodyH + 5.f, barH, w - bodyH - 10.f, bodyH);

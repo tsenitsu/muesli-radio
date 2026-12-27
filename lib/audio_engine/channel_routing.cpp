@@ -29,7 +29,7 @@ auto ChannelRoutingSerializer::serializeInputOutput(const ChannelRouting& inputR
 
 auto ChannelRoutingSerializer::deserialize(const SerializedRouting_t serializedRouting) -> ChannelRouting {
     constexpr auto shift = sizeof(Routing_t) * 8;
-    constexpr SerializedRouting_t mask = 0xFFFF;   // Lower 16 bits
+    constexpr SerializedRouting_t mask = 0xFFFF;
 
     const SerializedRouting_t leftMono { serializedRouting >> shift };
     const SerializedRouting_t right { serializedRouting & mask };
@@ -42,7 +42,7 @@ auto ChannelRoutingSerializer::deserialize(const SerializedRouting_t serializedR
 
 auto ChannelRoutingSerializer::deserializeInputOutput(const SerializedInputOutputRouting_t serializedInputOutputRouting) -> std::pair<ChannelRouting, ChannelRouting> {
     constexpr auto shift = sizeof(SerializedRouting_t) * 8;
-    constexpr SerializedInputOutputRouting_t mask = 0xFFFFFFFF;  // Lower 32 bits
+    constexpr SerializedInputOutputRouting_t mask = 0xFFFFFFFF;
 
     const auto inputRouting { deserialize(static_cast<SerializedRouting_t>(serializedInputOutputRouting >> shift)) };
     const auto outputRouting { deserialize(static_cast<SerializedRouting_t>(serializedInputOutputRouting & mask)) };
@@ -102,7 +102,7 @@ auto isChannelRoutingValid(const std::optional<Routing_t>& leftMono, const std::
     if (right.has_value() and right.value() > MAX_CHANNEL_ID)
         return std::unexpected { std::string { "Invalid right channel ID" } };
 
-    // Routing must be left/mono or 1/2 2/3, channels must be adjacent
+    // A stereo routing takes two adjacent channels, the left one first: 0/1, 1/2 and so on
     if (leftMono.has_value() and right.has_value()) {
         if (leftMono.value() > right.value() or right.value() - leftMono.value() != 1)
             return std::unexpected { std::string { "Invalid channel routing" } };

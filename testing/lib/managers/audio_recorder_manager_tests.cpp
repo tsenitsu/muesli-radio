@@ -15,7 +15,7 @@ using namespace managers;
 
 namespace {
 
-// One scheduler thread per manager, as in main()
+// One scheduler thread per manager, as in makeAppController()
 constexpr unsigned int kEngineThread { 0 };
 constexpr unsigned int kRecorderThread { 1 };
 constexpr unsigned int kLoggerThread { 2 };
@@ -127,7 +127,7 @@ protected:
 
     // Declared first, so that it goes last, once the recorder closed its files
     TemporaryDirectory m_directory {};
-    // In the order main() makes them: each manager goes before what it uses, and the scheduler, whose threads run them, last
+    // In the order they are made: each manager goes before what it uses, and the scheduler, whose threads run them, last
     std::unique_ptr<ats::AsyncTaskScheduler> m_scheduler;
     std::unique_ptr<LoggerManager> m_loggerManager;
     std::unique_ptr<AudioEngineManager> m_audioEngineManager;

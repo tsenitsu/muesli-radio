@@ -52,7 +52,7 @@ public:
     auto postToast(std::string_view message) const -> void;
 
 private:
-    // Pimpl, for the MSVC bug that MainWindow describes: the module interface exposes no visage types
+    // Pimpl, for the MSVC bug that MainWindow describes
     class SettingsDialogImplementation;
     std::unique_ptr<SettingsDialogImplementation> m_settingsDialogImplementation;
 };

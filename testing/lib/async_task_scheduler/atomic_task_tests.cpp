@@ -67,6 +67,7 @@ TEST(AtomicTask, testDependency) {
     //                         |-> task5 ---|         |
     //                         |                      |
     //                         |-> task6 --------------
+    // Tasks on different branches run in any order, so they do not check each other
 
     std::unique_ptr<AsyncTask> task1 { nullptr };
     std::unique_ptr<AsyncTask> task2 { nullptr };
@@ -126,8 +127,6 @@ TEST(AtomicTask, testDependency) {
         EXPECT_TRUE(task3->done());
 
         EXPECT_FALSE(task4->done());
-        //
-        //
         EXPECT_FALSE(task7->done());
         EXPECT_FALSE(task8->done());
         EXPECT_FALSE(task9->done());
@@ -139,9 +138,8 @@ TEST(AtomicTask, testDependency) {
         EXPECT_TRUE(task1->done());
         EXPECT_TRUE(task2->done());
         EXPECT_TRUE(task3->done());
-        //
+
         EXPECT_FALSE(task5->done());
-        //
         EXPECT_FALSE(task7->done());
         EXPECT_FALSE(task8->done());
         EXPECT_FALSE(task9->done());
@@ -153,10 +151,8 @@ TEST(AtomicTask, testDependency) {
         EXPECT_TRUE(task1->done());
         EXPECT_TRUE(task2->done());
         EXPECT_TRUE(task3->done());
-        //
-        //
+
         EXPECT_FALSE(task6->done());
-        //
         EXPECT_FALSE(task8->done());
         EXPECT_FALSE(task9->done());
     });
@@ -169,7 +165,7 @@ TEST(AtomicTask, testDependency) {
         EXPECT_TRUE(task3->done());
         EXPECT_TRUE(task4->done());
         EXPECT_TRUE(task5->done());
-        //
+
         EXPECT_FALSE(task7->done());
         EXPECT_FALSE(task8->done());
         EXPECT_FALSE(task9->done());
@@ -211,7 +207,6 @@ TEST(AtomicTask, testDependency) {
 
     auto dep9 { task9->dependency() };
 
-    // std::move() or std::ref() or lambda, do not use std::jthread { task } because you will hit stack overflow
     auto thread9 { std::jthread { [&] { while (not task9->done()) (*task9)(); } } };
     auto thread8 { std::jthread { [&] { while (not task8->done()) (*task8)(); } } };
     auto thread7 { std::jthread { [&] { while (not task7->done()) (*task7)(); } } };

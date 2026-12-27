@@ -217,8 +217,6 @@ TEST(AudioBuffer, interleave) {
     // buffer read is { 1, 1, 1, 1, 1, 2, 2, 2, 2 } because 3x3
     // copied is { 0, 0, 1, 1, 1, 0, 0, 1, 1, 2, 0, 0, 2, 2, 2 }
     // interleaved is { 0, 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 2, 2 }
-
-    // Test should be done with a 3x3 support array
     const auto audioBuffer3 { audio_buffer::makeAudioBuffer<int>(3, 5) };
     audioBuffer3->copyFromRawBuffer(audioSamples3.data(), 3, 3, false, 2);
 

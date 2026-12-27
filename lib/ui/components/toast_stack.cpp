@@ -25,7 +25,7 @@ ToastStack::ToastStack(visage::Frame& parent, const float margin, const float ro
     m_toastToBeDeleted { std::vector<std::unique_ptr<ToastPopup>> {} } {}
 
 auto ToastStack::post(std::string_view message) -> void {
-    constexpr float iconSpace { TOAST_H + 5.f };   // [X‑Box] + [Gap]
+    constexpr float iconSpace { TOAST_H + 5.f };   // The square of the "×", then a gap
     constexpr float rightPadding { 20.f };
 
     const visage::Font messageFont(TOAST_H * 0.45f, fonts::jetbrainsMonoRegular, m_parent.dpiScale());

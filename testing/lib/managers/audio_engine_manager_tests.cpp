@@ -13,7 +13,7 @@ using namespace managers;
 
 namespace {
 
-// The scheduler threads of main() for these managers
+// The scheduler threads makeAppController() gives these managers
 constexpr unsigned int ENGINE_THREAD { 0 };
 constexpr unsigned int LOGGER_THREAD { 2 };
 

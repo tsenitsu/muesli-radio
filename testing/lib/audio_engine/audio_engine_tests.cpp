@@ -558,9 +558,9 @@ auto expectSamples(const std::vector<float>& actual, const std::vector<float>& e
                                                        << ": " << *actualItr << " instead of " << *expectedItr;
 }
 
-// Regression test for the engine refactoring: a known signal goes in through the audio callback, as a device
-// would send it, and the device output and the WAV files the recorders write must match it. When the code
-// changes, keep the signal and the expected results: only the setup and the recording calls should need updating
+// A known signal goes in through the audio callback, as a device would send it, and the device output and the
+// WAV files the recorders write must match it. When the code changes, keep the signal and the expected results:
+// only the setup and the recording calls should need updating
 TEST_F(AudioEngineTest, recordsKnownSignal) {
     auto& wrapper { static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper) };
     audio_library_wrapper::AudioCallback audioCallback {};

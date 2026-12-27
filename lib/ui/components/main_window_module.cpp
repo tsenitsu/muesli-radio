@@ -38,22 +38,8 @@ public:
     auto postToast(std::string_view message) const -> void;
 
 private:
-    // Pimpl is required here due to an MSVC bug where
-    // module interface files cause third-party headers to be re-parsed in the context
-    // of every consumer of the module, including translation units that never directly
-    // depend on those libraries. This re-parsing ignores /external:W0 and
-    // /external:anglebrackets, so warnings from visage headers become fatal errors
-    // via /WX in unrelated targets such as main.cpp.
-    //
-    // By hiding all visage types inside the opaque MainWindowImplementation class, defined
-    // only in the module implementation unit, the module interface exposes no visage types
-    // whatsoever. Consumers therefore never trigger a re-parse of visage headers,
-    // sidestepping the MSVC bug entirely.
-    //
-    // Forward-declaring visage types in the interface (e.g. class ApplicationWindow)
-    // is not sufficient — MSVC treats the forward declaration as authoritative and
-    // considers the type incomplete even in the implementation unit where the full
-    // definition is available via the global module fragment.
+    // Pimpl, for an MSVC bug: with Visage's types as members, the files that import this module get the warnings of Visage's
+    // headers: /external:W0 does not silence them there, and /WX makes them errors
     class MainWindowImplementation;
     std::unique_ptr<MainWindowImplementation> m_mainWindowImplementation;
 };
