@@ -250,6 +250,7 @@ auto AudioSettingsManager::canPairDevices([[maybe_unused]] const std::optional<A
     // A process can load only one ASIO driver, so a stream with both input and output must use the same ASIO device
     if (const auto audioDriver { m_appController.audioDriver() }; not audioDriver.has_value()) {
         m_settingsDialog.postToast(audioDriver.error());
+        return false;
     } else if (audioDriver.value() == audio_engine::audio_driver::AudioDriver::Asio) {
         m_settingsDialog.postToast("ASIO only supports the same device in duplex mode");
         return false;
