@@ -20,8 +20,7 @@ TEST(LoggerManagerTest, writesEveryEntryInOrderByTheTimeItGoes) {
 
     testing::internal::CaptureStdout();
 
-    // std::thread rather than std::jthread: see event_flags_tests.cpp
-    std::vector<std::thread> threads {};
+    std::vector<std::jthread> threads {};
 
     for (int thread { 0 }; thread < kThreads; ++thread) {
         threads.emplace_back([&loggerManager, thread] () {
