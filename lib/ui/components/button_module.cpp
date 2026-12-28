@@ -23,8 +23,13 @@ public:
     auto mouseEnter(const visage::MouseEvent& e) -> void override;
     auto mouseExit(const visage::MouseEvent& e) -> void override;
 
+protected:
+    // Highlighted, its border is blue
+    auto appearance(std::string_view text, bool isHighlighted) -> void;
+
 private:
     std::string m_text;
+    bool m_isHighlighted;
     bool m_isHovered;
     bool m_isPressed;
     bool m_isEnabled;

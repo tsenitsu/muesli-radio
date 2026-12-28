@@ -8,6 +8,7 @@ namespace ui::components {
 
 Button::Button(std::string_view text)
  :  m_text { text },
+    m_isHighlighted { false },
     m_isHovered { false },
     m_isPressed { false },
     m_isEnabled { true },
@@ -50,7 +51,7 @@ auto Button::draw(visage::Canvas& canvas) -> void {
     if (!m_isEnabled) {
         canvas.setColor(colors::ComponentBorderDisabled);
     } else {
-        canvas.setColor(m_isPressed ? colors::DropDownBorderOpen : colors::ComponentBorder);
+        canvas.setColor(m_isPressed || m_isHighlighted ? colors::DropDownBorderOpen : colors::ComponentBorder);
     }
 
     canvas.roundedRectangleBorder(0, 0, 100_vw, 100_vh, 4.f, 1.f);
@@ -102,6 +103,12 @@ auto Button::reset() -> void {
         setCursorStyle(visage::MouseCursor::Arrow);
         redraw();
     }
+}
+
+auto Button::appearance(std::string_view text, const bool isHighlighted) -> void {
+    m_text = text;
+    m_isHighlighted = isHighlighted;
+    redraw();
 }
 
 }
