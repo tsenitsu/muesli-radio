@@ -114,7 +114,8 @@ auto DropdownPopup::mouseExit(const visage::MouseEvent&) -> void {
 }
 
 auto DropdownPopup::mouseUp(const visage::MouseEvent& e) -> void {
-    if (const auto item { itemAt(e.position) }; item.has_value())
+    // Not when the press closed the list, nor when the window loses the focus with the mouse still down
+    if (const auto item { itemAt(e.position) }; item.has_value() and isVisible() and not e.isCancelled())
         m_owner->popupSelected(m_items[item.value()].id, m_items[item.value()].label);
 }
 
