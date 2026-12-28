@@ -36,10 +36,6 @@ auto ToastPopup::timerCallback() -> void {
         dismiss();
     } else {
         redraw();
-
-        if (auto* parentComponent = parent()) {
-            parentComponent->redraw();
-        }
     }
 }
 
