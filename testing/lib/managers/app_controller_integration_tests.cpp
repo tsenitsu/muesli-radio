@@ -10,19 +10,40 @@ namespace ats = async_task_scheduler;
 
 using namespace managers;
 
+constexpr auto UNKNOWN_DRIVER { static_cast<ae::audio_driver::AudioDriver>(55) };
+
 // The UI gets the innermost error, with nothing added on its way through the engine and the managers
 TEST(AppController, forwardsTheErrorOfTheDriver) {
     const auto scheduler { ats::makeAsyncTaskScheduler(NUMBER_OF_THREADS).value() };
-    const auto controller { makeAppController(*scheduler, static_cast<ae::audio_driver::AudioDriver>(55)) };
+    const auto controller { makeAppController(*scheduler, std::array { UNKNOWN_DRIVER }) };
 
     ASSERT_FALSE(controller.has_value());
     EXPECT_EQ(controller.error(), "Audio driver unknown");
 }
 
+// As on a Linux system that has ALSA but not PulseAudio
+TEST(AppController, startsWithTheFirstDriverThatWorks) {
+    const auto scheduler { ats::makeAsyncTaskScheduler(NUMBER_OF_THREADS).value() };
+    const auto controller { makeAppController(*scheduler, std::array { UNKNOWN_DRIVER, ae::audio_driver::AudioDriver::Null, UNKNOWN_DRIVER }) };
+
+    ASSERT_TRUE(controller.has_value()) << controller.error();
+    EXPECT_EQ(controller.value()->audioDriver(), ae::audio_driver::AudioDriver::Null);
+}
+
+// As when PulseAudio is selected in the settings of a system without it
+TEST(AppController, keepsItsDriverWhenAnotherCannotStart) {
+    const auto scheduler { ats::makeAsyncTaskScheduler(NUMBER_OF_THREADS).value() };
+    const auto controller { makeAppController(*scheduler, std::array { ae::audio_driver::AudioDriver::Null }) };
+    ASSERT_TRUE(controller.has_value()) << controller.error();
+
+    EXPECT_FALSE(controller.value()->audioDriver(UNKNOWN_DRIVER).has_value());
+    EXPECT_EQ(controller.value()->audioDriver(), ae::audio_driver::AudioDriver::Null);
+}
+
 // A device that can't be found fails the open before the running stream is touched: the devices stay open
 TEST(AppController, failedOpenKeepsRunningDevices) {
     const auto scheduler { ats::makeAsyncTaskScheduler(NUMBER_OF_THREADS).value() };
-    const auto controller { makeAppController(*scheduler, ae::audio_driver::AudioDriver::Null) };
+    const auto controller { makeAppController(*scheduler, std::array { ae::audio_driver::AudioDriver::Null }) };
     ASSERT_TRUE(controller.has_value()) << controller.error();
     auto& appController { *controller.value() };
 
@@ -49,7 +70,7 @@ TEST(AppController, failedOpenKeepsRunningDevices) {
 
 TEST(AppController, refusesTheNameOfAnotherStrip) {
     const auto scheduler { ats::makeAsyncTaskScheduler(NUMBER_OF_THREADS).value() };
-    const auto controller { makeAppController(*scheduler, ae::audio_driver::AudioDriver::Null) };
+    const auto controller { makeAppController(*scheduler, std::array { ae::audio_driver::AudioDriver::Null }) };
     ASSERT_TRUE(controller.has_value()) << controller.error();
     auto& appController { *controller.value() };
 

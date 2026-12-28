@@ -109,9 +109,9 @@ private:
 };
 
 // Makes the managers on scheduler, which needs NUMBER_OF_THREADS threads, and fails with the first that can't be made. The
-// engine starts with audioDriver: tests take the Null driver, which needs no audio device or server
+// engine starts with the first of audioDrivers that works: tests take the Null driver, which needs no audio device or server
 export [[nodiscard]] auto makeAppController(ats::AsyncTaskScheduler& scheduler,
-    ae::audio_driver::AudioDriver audioDriver = ae::audio_driver::availableAudioDrivers[0])
+    std::span<const ae::audio_driver::AudioDriver> audioDrivers = ae::audio_driver::availableAudioDrivers)
     -> std::expected<std::unique_ptr<AppController>, std::string>;
 
 }

@@ -286,7 +286,7 @@ auto AppController::isChannelNameTaken(const std::string_view channelName) -> bo
     return false;
 }
 
-auto makeAppController(ats::AsyncTaskScheduler& scheduler, const ae::audio_driver::AudioDriver audioDriver)
+auto makeAppController(ats::AsyncTaskScheduler& scheduler, const std::span<const ae::audio_driver::AudioDriver> audioDrivers)
                 -> std::expected<std::unique_ptr<AppController>, std::string> {
     auto loggerManager { makeLoggerManager(scheduler, LOGGER_THREAD_ID) };
 
@@ -294,7 +294,15 @@ auto makeAppController(ats::AsyncTaskScheduler& scheduler, const ae::audio_drive
         return std::unexpected { std::move(loggerManager).error() };
     }
 
-    auto audioEngineManager { makeAudioEngineManager(scheduler, AUDIO_ENGINE_THREAD_ID, *loggerManager.value(), audioDriver) };
+    std::expected<std::unique_ptr<AudioEngineManager>, std::string> audioEngineManager {};
+
+    for (const auto audioDriver : audioDrivers) {
+        audioEngineManager = makeAudioEngineManager(scheduler, AUDIO_ENGINE_THREAD_ID, *loggerManager.value(), audioDriver);
+
+        if (audioEngineManager.has_value()) {
+            break;
+        }
+    }
 
     if (not audioEngineManager.has_value()) {
         return std::unexpected { std::move(audioEngineManager).error() };
