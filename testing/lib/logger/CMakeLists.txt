@@ -8,6 +8,7 @@ target_custom_compiler_options(logger-unit-tests)
 target_link_libraries(
         logger-unit-tests PRIVATE
         GTest::gtest_main
+        temporary-directory
         logger
         utils
 )

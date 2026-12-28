@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 import std;
+import temporary_directory;
 import logger;
 import file_logger;
 import utils;
@@ -8,30 +9,6 @@ import utils;
 using namespace logger;
 
 namespace {
-
-class TemporaryDirectory final {
-public:
-    TemporaryDirectory()
-     :  m_path { std::filesystem::temp_directory_path() / std::format("logger-tests-{}-{}",
-                    testing::UnitTest::GetInstance()->current_test_info()->test_suite_name(),
-                    testing::UnitTest::GetInstance()->current_test_info()->name()) } {
-        std::filesystem::remove_all(m_path);
-        std::filesystem::create_directories(m_path);
-    }
-
-    ~TemporaryDirectory() {
-        std::error_code ec {};
-        std::filesystem::remove_all(m_path, ec);
-    }
-
-    TemporaryDirectory(const TemporaryDirectory&) = delete;
-    auto operator=(const TemporaryDirectory&) -> TemporaryDirectory& = delete;
-
-    [[nodiscard]] auto path() const -> const std::filesystem::path& { return m_path; }
-
-private:
-    std::filesystem::path m_path;
-};
 
 auto readLines(const std::filesystem::path& file) -> std::vector<std::string> {
     std::vector<std::string> lines {};

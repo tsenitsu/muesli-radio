@@ -29,6 +29,7 @@ target_link_libraries(
   audio-engine-unit-tests PRIVATE
   GTest::gtest_main
   GTest::gmock_main
+  temporary-directory
   audio-engine
   miniaudio
 )

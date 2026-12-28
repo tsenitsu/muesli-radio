@@ -7,15 +7,15 @@ import audio_writer;
 import audio_format;
 import audio_buffer;
 import test_helpers;
+import temporary_directory;
 
 using namespace audio_engine;
 
 TEST(AudioWriter, makeAudioWriter) {
-    const auto directory { test_helpers::makeTemporaryDirectory("audio-writer-test") };
-    ASSERT_TRUE(directory.has_value()) << directory.error();
+    const TemporaryDirectory directory {};
 
     // The writer adds the extension
-    const auto filePath { directory.value() / "test" };
+    const auto filePath { directory.path() / "test" };
 
     auto audioWriterResult { audio_recorder::makeAudioWriter(std::filesystem::path {}, audio_format::AudioFormat::Float32, audio_device::SampleRate_t { 44100 }, audio_device::ChannelCount_t { 2 }) };
 
@@ -48,17 +48,15 @@ TEST(AudioWriter, makeAudioWriter) {
     // Release the file otherwise remove will throw exception
     audioWriterResult.value().reset();
 
-    EXPECT_TRUE(std::filesystem::remove(directory.value() / "test.wav"));
-    std::ignore = std::filesystem::remove_all(directory.value());
+    EXPECT_TRUE(std::filesystem::remove(directory.path() / "test.wav"));
 }
 
 TEST(AudioWriter, write) {
-    const auto directory { test_helpers::makeTemporaryDirectory("audio-writer-write-test") };
-    ASSERT_TRUE(directory.has_value()) << directory.error();
+    const TemporaryDirectory directory {};
 
     // The writer adds the extension
-    const auto filePath { directory.value() / "writeTest" };
-    const auto wavFilePath { directory.value() / "writeTest.wav" };
+    const auto filePath { directory.path() / "writeTest" };
+    const auto wavFilePath { directory.path() / "writeTest.wav" };
 
     for (unsigned int j { 1 }; j < 3; ++j) {
         constexpr auto numberOfSamples { 12 };
@@ -106,6 +104,4 @@ TEST(AudioWriter, write) {
             EXPECT_TRUE(std::filesystem::remove(wavFilePath));
         }
     }
-
-    std::ignore = std::filesystem::remove_all(directory.value());
 }

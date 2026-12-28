@@ -11,6 +11,7 @@ target_custom_compiler_options(managers-integration-tests)
 target_link_libraries(
         managers-integration-tests PRIVATE
         GTest::gtest_main
+        temporary-directory
         managers
         audio-engine
         async-task-scheduler

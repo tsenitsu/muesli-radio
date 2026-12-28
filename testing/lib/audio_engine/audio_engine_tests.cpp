@@ -5,6 +5,7 @@ import std;
 import audio_engine;
 import audio_recorder;
 import test_helpers;
+import temporary_directory;
 
 using namespace audio_engine;
 
@@ -33,6 +34,8 @@ public:
      :  AudioEngine { [] (auto, auto, auto) {}, std::make_unique<AudioLibraryWrapperMock>(nullptr, audio_driver::availableAudioDrivers[0], backendEvents), backendEvents,
                       audio_mixer::makeAudioMixer<float>(AudioEngine::MAX_INPUT_CHANNELS, AudioEngine::MAX_OUTPUT_CHANNELS / 2).value() } {}
 
+    auto audioLibraryWrapper() -> AudioLibraryWrapperMock& { return static_cast<AudioLibraryWrapperMock&>(*m_audioLibraryWrapper); }
+
     using AudioEngine::getAudioDevice;
     using AudioEngine::isSampleRateAllowed;
     using AudioEngine::isBufferLengthAllowed;
@@ -43,7 +46,6 @@ public:
     using AudioEngine::audioDeviceSummaryList;
 
     using AudioEngine::m_audioDevices;
-    using AudioEngine::m_audioLibraryWrapper;
     using AudioEngine::m_audioStreamParams;
     using AudioEngine::m_processedInputBuffer;
     using AudioEngine::m_audioMixer;
@@ -76,7 +78,7 @@ auto makeDefaultOutputDevice() -> auto { return audio_device::makeAudioDevice(te
 
 // Every call to the device succeeds, as many times as the test makes it
 auto allowDeviceCalls(AudioEngineMock& audioEngineMock) -> void {
-    auto& wrapper { static_cast<AudioLibraryWrapperMock&>(*audioEngineMock.m_audioLibraryWrapper) };
+    auto& wrapper { audioEngineMock.audioLibraryWrapper() };
 
     EXPECT_CALL(wrapper, isStreamOpen).WillRepeatedly(testing::Return(true));
     EXPECT_CALL(wrapper, isStreamRunning).WillRepeatedly(testing::Return(true));
@@ -150,7 +152,7 @@ TEST_F(AudioEngineTest, audioDriverForgetsDevices) {
 TEST_F(AudioEngineTest, audioDeviceSummaryList) {
     int callCount = 0;
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), probeDevices)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), probeDevices)
         .Times(6)
         .WillRepeatedly([&callCount]() -> std::expected<std::vector<std::unique_ptr<const audio_device::AudioDevice>>, std::string> {
             std::vector<std::unique_ptr<const audio_device::AudioDevice>> devices;
@@ -197,19 +199,19 @@ TEST_F(AudioEngineTest, isBufferLengthAllowed) {
 }
 
 TEST_F(AudioEngineTest, startStream) {
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), isStreamOpen)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), isStreamOpen)
         .Times(6)
         .WillRepeatedly(testing::Return(true));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), isStreamRunning)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), isStreamRunning)
         .Times(6)
         .WillRepeatedly(testing::Return(true));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), startStream)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), startStream)
         .Times(3)
         .WillRepeatedly(testing::Return(true));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), stopStream)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), stopStream)
         .Times(6)
         .WillOnce(testing::Return(false))
         .WillOnce(testing::Return(true))
@@ -218,11 +220,11 @@ TEST_F(AudioEngineTest, startStream) {
         .WillOnce(testing::Return(false))
         .WillOnce(testing::Return(true));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), openStream(testing::_, testing::_))
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), openStream(testing::_, testing::_))
         .Times(3)
         .WillRepeatedly(testing::Return(true));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), closeStream)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), closeStream)
         .Times(3);
 
     EXPECT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, 2048, 96000), std::unexpected { std::string { "Sample rate 96000 is not allowed" } });
@@ -265,19 +267,19 @@ TEST_F(AudioEngineTest, startStream) {
 }
 
 TEST_F(AudioEngineTest, openStream) {
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), startStream)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), startStream)
         .Times(2)
         .WillOnce(testing::Return(true))
         .WillOnce(testing::Return(false));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), openStream(testing::_, testing::_))
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), openStream(testing::_, testing::_))
         .Times(3)
         .WillOnce(testing::Return(true))
         .WillOnce(testing::Return(false))
         .WillOnce(testing::Return(true));
 
     // Only the stream that opened but didn't start is closed again
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), closeStream)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), closeStream)
         .Times(1);
 
     m_audioEngineMock.m_audioStreamParams = audio_stream_params::makeAudioStreamParams(44100, audio_format::AudioFormat::Float32,
@@ -291,7 +293,7 @@ TEST_F(AudioEngineTest, openStream) {
 // What was raised before a stream started is about earlier streams, or comes from drivers that ask for a reset while their
 // stream opens
 TEST_F(AudioEngineTest, openStreamDiscardsEarlierBackendEvents) {
-    auto& wrapper { static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper) };
+    auto& wrapper { m_audioEngineMock.audioLibraryWrapper() };
 
     EXPECT_CALL(wrapper, openStream(testing::_, testing::_))
         .WillOnce([&wrapper] (auto&, auto&) {
@@ -315,22 +317,22 @@ TEST_F(AudioEngineTest, openStreamDiscardsEarlierBackendEvents) {
 }
 
 TEST_F(AudioEngineTest, closeStream) {
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), isStreamOpen)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), isStreamOpen)
         .Times(4)
         .WillOnce(testing::Return(false))
         .WillRepeatedly(testing::Return(true));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), isStreamRunning)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), isStreamRunning)
         .Times(3)
         .WillOnce(testing::Return(false))
         .WillRepeatedly(testing::Return(true));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), stopStream)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), stopStream)
         .Times(2)
         .WillOnce(testing::Return(true))
         .WillOnce(testing::Return(false));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), closeStream)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), closeStream)
         .Times(2);
 
     EXPECT_EQ(m_audioEngineMock.closeStream(), true);
@@ -340,22 +342,22 @@ TEST_F(AudioEngineTest, closeStream) {
 }
 
 TEST_F(AudioEngineTest, process) {
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), isStreamOpen)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), isStreamOpen)
         .WillRepeatedly(testing::Return(true));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), isStreamRunning)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), isStreamRunning)
         .WillRepeatedly(testing::Return(true));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), startStream)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), startStream)
         .WillRepeatedly(testing::Return(true));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), stopStream)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), stopStream)
         .WillRepeatedly(testing::Return(true));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), openStream(testing::_, testing::_))
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), openStream(testing::_, testing::_))
         .WillRepeatedly(testing::Return(true));
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), closeStream)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), closeStream)
         .Times(1);
 
     m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
@@ -560,7 +562,7 @@ auto expectSamples(const std::vector<float>& actual, const std::vector<float>& e
 // WAV files the recorders write must match it. When the code changes, keep the signal and the expected results:
 // only the setup and the recording calls should need updating
 TEST_F(AudioEngineTest, recordsKnownSignal) {
-    auto& wrapper { static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper) };
+    auto& wrapper { m_audioEngineMock.audioLibraryWrapper() };
     audio_library_wrapper::AudioCallback audioCallback {};
 
     EXPECT_CALL(wrapper, isStreamOpen).WillRepeatedly(testing::Return(true));
@@ -600,9 +602,7 @@ TEST_F(AudioEngineTest, recordsKnownSignal) {
     mixer->outputName("Program", 0);
     mixer->outputRouting(programRouting, 0);
 
-    const auto recordingPathResult { test_helpers::makeTemporaryDirectory("recording-test") };
-    ASSERT_TRUE(recordingPathResult.has_value()) << recordingPathResult.error();
-    const auto& recordingPath { recordingPathResult.value() };
+    const TemporaryDirectory directory {};
 
     // Records the way AudioRecorderManager does, with the functions it calls: a recorder for each side, whose files are
     // named and routed after the mixer channels, and a ring connected to every channel of the engine's blocks
@@ -612,13 +612,13 @@ TEST_F(AudioEngineTest, recordsKnownSignal) {
     const auto inputChannelCount { audioStreamParams.value()->inputChannelCount() };
     const auto outputChannelCount { audioStreamParams.value()->outputChannelCount() };
 
-    auto inputRecorderResult { audio_recorder::makeRoutedAudioRecorder(sampleRate, audio_format::AudioFormat::Float32, recordingPath,
+    auto inputRecorderResult { audio_recorder::makeRoutedAudioRecorder(sampleRate, audio_format::AudioFormat::Float32, directory.path(),
         { mixer->inputName(0), mixer->inputName(1) }, { mixer->inputRouting(0).first, mixer->inputRouting(1).first }, inputChannelCount) };
     ASSERT_TRUE(inputRecorderResult.has_value()) << inputRecorderResult.error();
     auto inputRecorder { std::move(inputRecorderResult).value() };
     ASSERT_NE(inputRecorder, nullptr);
 
-    auto outputRecorderResult { audio_recorder::makeRoutedAudioRecorder(sampleRate, audio_format::AudioFormat::Float32, recordingPath,
+    auto outputRecorderResult { audio_recorder::makeRoutedAudioRecorder(sampleRate, audio_format::AudioFormat::Float32, directory.path(),
         { mixer->outputName(0) }, { mixer->outputRouting(0) }, outputChannelCount) };
     ASSERT_TRUE(outputRecorderResult.has_value()) << outputRecorderResult.error();
     auto outputRecorder { std::move(outputRecorderResult).value() };
@@ -691,19 +691,17 @@ TEST_F(AudioEngineTest, recordsKnownSignal) {
 
     expectSamples(deviceOutput, expectedProgram);
 
-    const auto micFile { test_helpers::readWavFile(recordingPath / "Mic.wav") };
+    const auto micFile { test_helpers::readWavFile(directory.path() / "Mic.wav") };
     ASSERT_TRUE(micFile.has_value()) << micFile.error();
     expectSamples(micFile.value(), expectedMic);
 
-    const auto musicFile { test_helpers::readWavFile(recordingPath / "Music.wav") };
+    const auto musicFile { test_helpers::readWavFile(directory.path() / "Music.wav") };
     ASSERT_TRUE(musicFile.has_value()) << musicFile.error();
     expectSamples(musicFile.value(), expectedMusic);
 
-    const auto programFile { test_helpers::readWavFile(recordingPath / "Program.wav") };
+    const auto programFile { test_helpers::readWavFile(directory.path() / "Program.wav") };
     ASSERT_TRUE(programFile.has_value()) << programFile.error();
     expectSamples(programFile.value(), expectedProgram);
-
-    std::ignore = std::filesystem::remove_all(recordingPath);
 }
 
 TEST_F(AudioEngineTest, audioStreamParams) {
@@ -923,7 +921,7 @@ TEST_F(AudioEngineTest, streamChangeDisconnects) {
 // Stopping closes the stream through the wrapper, which stops it first, and frees the rings connected to it
 TEST_F(AudioEngineTest, stopStream) {
     allowDeviceCalls(m_audioEngineMock);
-    auto& wrapper { static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper) };
+    auto& wrapper { m_audioEngineMock.audioLibraryWrapper() };
 
     m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
     m_audioEngineMock.m_audioDevices.push_back(makeOutputDevice());
@@ -1026,7 +1024,7 @@ TEST_F(AudioEngineTest, mixerOutlivesStreams) {
 TEST_F(AudioEngineTest, leavesOutDevicesWithMoreChannels) {
     allowDeviceCalls(m_audioEngineMock);
 
-    EXPECT_CALL(static_cast<AudioLibraryWrapperMock&>(*m_audioEngineMock.m_audioLibraryWrapper), probeDevices)
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), probeDevices)
         .WillRepeatedly([] () -> std::expected<std::vector<std::unique_ptr<const audio_device::AudioDevice>>, std::string> {
             std::vector<std::unique_ptr<const audio_device::AudioDevice>> devices {};
 
