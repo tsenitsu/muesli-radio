@@ -46,7 +46,13 @@ export auto truncateWithEllipsis(const std::string_view text, const std::size_t 
     if (text.size() <= maxChars || maxChars <= ellipsisLength)
         return std::string { text };
 
-    return std::string { text.substr(0, maxChars - ellipsisLength) } + "...";
+    auto length { maxChars - ellipsisLength };
+
+    // Back to the start of a UTF-8 character, whose other bytes are 10xxxxxx
+    while (length > 0 and (static_cast<unsigned char>(text[length]) & 0b1100'0000) == 0b1000'0000)
+        --length;
+
+    return std::string { text.substr(0, length) } + "...";
 }
 
 }

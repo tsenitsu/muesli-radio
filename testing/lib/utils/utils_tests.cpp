@@ -88,6 +88,15 @@ TEST(FileUtils, truncateWithEllipsisShortensLongText) {
     EXPECT_EQ(utils::truncateWithEllipsis("Speakers", 3), "Speakers");
 }
 
+TEST(FileUtils, truncateWithEllipsisCutsBetweenCharacters) {
+    // The two bytes of U+00E9 both fit, then only the first
+    EXPECT_EQ(utils::truncateWithEllipsis("Caf\xC3\xA9 del Mar", 8), "Caf\xC3\xA9...");
+    EXPECT_EQ(utils::truncateWithEllipsis("Caf\xC3\xA9 del Mar", 7), "Caf...");
+
+    // Three of the four bytes of U+1F3B5 fit
+    EXPECT_EQ(utils::truncateWithEllipsis("Mic \xF0\x9F\x8E\xB5 left", 10), "Mic ...");
+}
+
 TEST(Directories, userLogDirectoryIsAbsoluteAndNamedAfterTheApplication) {
     const auto directory { utils::userLogDirectory("muesli-radio") };
 
