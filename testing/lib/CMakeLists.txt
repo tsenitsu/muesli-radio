@@ -1,5 +1,6 @@
 add_subdirectory(audio_engine)
 add_subdirectory(async_task_scheduler)
 add_subdirectory(logger)
+add_subdirectory(utils)
 add_subdirectory(event_flags)
 add_subdirectory(managers)
