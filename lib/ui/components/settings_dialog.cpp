@@ -162,9 +162,7 @@ auto SettingsDialog::configureSelectFolderButton(std::function<void()> onClick) 
 }
 
 auto SettingsDialog::pickFolder() const -> std::expected<std::optional<std::filesystem::path>, std::string> {
-    return makeFolderPicker().and_then([this](const std::unique_ptr<FolderPicker>& picker) {
-        return picker->pick(m_settingsDialogImplementation->m_applicationWindow.window());
-    });
+    return openFolderPicker(m_settingsDialogImplementation->m_applicationWindow.window());
 }
 
 auto SettingsDialog::showOutputFolder(std::string_view path) const -> void {

@@ -9,24 +9,8 @@ extern "C++" namespace visage { class Window; }
 
 namespace ui::components {
 
-// Made by makeFolderPicker, which starts NFD: the picker stops it when it goes
-export class FolderPicker {
-public:
-    FolderPicker() = default;
-    ~FolderPicker();
-
-    FolderPicker(const FolderPicker&)            = delete;
-    FolderPicker& operator=(const FolderPicker&) = delete;
-    FolderPicker(FolderPicker&&)                 = delete;
-    FolderPicker& operator=(FolderPicker&&)      = delete;
-
-    // Opens the system's folder picker over parentWindow, or over no window without one
-    [[nodiscard]] std::expected<std::optional<std::filesystem::path>, std::string>
-    pick(const visage::Window* parentWindow, const std::filesystem::path& defaultPath = std::filesystem::path {},
-         std::string_view title = "Select folder...") const;
-};
-
-// Starts NFD for a picker, or returns NFD's error when it fails to start
-export [[nodiscard]] auto makeFolderPicker() -> std::expected<std::unique_ptr<FolderPicker>, std::string>;
+// Opens the system's folder picker over parentWindow, or over no window without one, and returns the folder picked: none when
+// the user cancels it
+export [[nodiscard]] auto openFolderPicker(const visage::Window* parentWindow) -> std::expected<std::optional<std::filesystem::path>, std::string>;
 
 }

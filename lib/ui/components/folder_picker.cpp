@@ -38,39 +38,24 @@ static auto toNfdHandle(const visage::Window* window) noexcept -> nfdwindowhandl
 #endif
 }
 
-FolderPicker::~FolderPicker() {
-    NFD::Quit();
-}
+auto openFolderPicker(const visage::Window* parentWindow) -> std::expected<std::optional<std::filesystem::path>, std::string> {
+    if (NFD::Init() != NFD_OKAY)
+        return std::unexpected { lastError() };
 
-std::expected<std::optional<std::filesystem::path>, std::string>
-FolderPicker::pick(const visage::Window* parentWindow, const std::filesystem::path& defaultPath, std::string_view title) const {
-    // NFD needs null-terminated UTF-8. path::string() is the ANSI code page on
-    // Windows, and string_view::data() isn't guaranteed to be null-terminated.
-    const std::string defaultPathStr { utils::pathToUtf8(defaultPath) };
-    const std::string titleStr { title };
+    // Quits NFD on return, whatever is returned
+    const struct NfdQuitter { ~NfdQuitter() { NFD::Quit(); } } nfdQuitter {};
 
     // Raw overload: the UniquePath overloads don't accept a title.
-    switch (nfdu8char_t* raw { nullptr };
-            NFD::PickFolder(raw,
-                            defaultPathStr.empty() ? nullptr : defaultPathStr.c_str(),
-                            toNfdHandle(parentWindow),
-                            titleStr.c_str())) {
+    switch (nfdu8char_t* raw { nullptr }; NFD::PickFolder(raw, nullptr, toNfdHandle(parentWindow), "Select folder...")) {
         case NFD_OKAY: {
             const NFD::UniquePathU8 path { raw };  // freed at scope exit
-            return std::filesystem::path { std::ranges::to<std::u8string>(std::string_view { path.get() }) };
+            return utils::pathFromUtf8(path.get());
         }
         case NFD_CANCEL:
             return std::nullopt;
         default:
             return std::unexpected { lastError() };
     }
-}
-
-auto makeFolderPicker() -> std::expected<std::unique_ptr<FolderPicker>, std::string> {
-    if (NFD::Init() != NFD_OKAY)
-        return std::unexpected { lastError() };
-
-    return std::make_unique<FolderPicker>();
 }
 
 }
