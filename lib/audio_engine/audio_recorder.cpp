@@ -4,8 +4,8 @@ import utils;
 
 namespace audio_engine::audio_recorder {
 
-AudioRecorder::AudioRecorder([[maybe_unused]]const audio_device::SampleRate_t sampleRate,[[maybe_unused]] const audio_format::AudioFormat format, const std::filesystem::path& path,
-            [[maybe_unused]]const std::vector<std::string>& fileNames, [[maybe_unused]]const std::vector<audio_mixer::ChannelRouting>& routingList)
+AudioRecorder::AudioRecorder(const audio_device::SampleRate_t sampleRate, const audio_format::AudioFormat format, const std::filesystem::path& path,
+            const std::vector<std::string>& fileNames, const std::vector<audio_mixer::ChannelRouting>& routingList)
   : m_writers {},
     m_routing {} {
 
@@ -53,11 +53,6 @@ AudioRecorder::AudioRecorder([[maybe_unused]]const audio_device::SampleRate_t sa
 
         m_writers.emplace_back(std::move(audioWriter).value());
         m_routing.push_back(routing);
-    }
-
-    // Should never happen
-    if (m_writers.size() != m_routing.size()) {
-        throw std::runtime_error { "Mismatch between audio writers and routing list" };
     }
 
     if (m_writers.empty()) {
