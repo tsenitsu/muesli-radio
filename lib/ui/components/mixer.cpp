@@ -66,11 +66,11 @@ auto Mixer::resized() -> void {
 
 auto Mixer::mouseDown(const visage::MouseEvent& e) -> void {
     m_dragX = e.position.x;
+    m_dragScroll = m_scroll;
 }
 
 auto Mixer::mouseDrag(const visage::MouseEvent& e) -> void {
-    m_scroll += (e.position.x - m_dragX) * stripsW() / (width() - (PADDING * 2.f));
-    m_dragX = e.position.x;
+    m_scroll = m_dragScroll + ((e.position.x - m_dragX) * stripsW() / (width() - (PADDING * 2.f)));
     layout();
 }
 

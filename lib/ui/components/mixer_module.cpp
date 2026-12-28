@@ -33,8 +33,9 @@ private:
     std::vector<std::unique_ptr<ChannelStrip>> m_strips;
     std::function<std::span<const std::span<const float>>()> m_onMeter;
     float m_scroll { 0.f };
-    // Where the mouse last dragged the scroll bar to
+    // Where the mouse pressed the scroll bar, and how far the strips were scrolled then
     float m_dragX { 0.f };
+    float m_dragScroll { 0.f };
 };
 
 }
