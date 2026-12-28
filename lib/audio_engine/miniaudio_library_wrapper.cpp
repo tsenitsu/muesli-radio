@@ -44,6 +44,7 @@ MiniaudioLibraryWrapper::MiniaudioLibraryWrapper(const LogCallback& logCallback,
     }
 
     if (ma_log_register_callback(&m_log, ma_log_callback_init(miniaudioLogCallback, this)) != MA_SUCCESS) {
+        ma_log_uninit(&m_log);
         throw std::runtime_error { "Error registering miniaudio log callback" };
     }
 
@@ -53,6 +54,7 @@ MiniaudioLibraryWrapper::MiniaudioLibraryWrapper(const LogCallback& logCallback,
     contextConfig.backendCount = static_cast<ma_uint32>(backendConfigs.size());
 
     if (ma_context_init(&contextConfig, &m_context) != MA_SUCCESS) {
+        ma_log_uninit(&m_log);
         throw std::runtime_error { "Error initializing miniaudio context" };
     }
 
