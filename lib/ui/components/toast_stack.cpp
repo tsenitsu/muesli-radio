@@ -29,7 +29,7 @@ auto ToastStack::post(std::string_view message) -> void {
     constexpr float rightPadding { 20.f };
 
     const visage::Font messageFont(TOAST_H * 0.45f, fonts::jetbrainsMonoRegular, m_parent.dpiScale());
-    const visage::String visMessage(message.data());
+    const visage::String visMessage(std::string { message });
     const float textWidth = messageFont.stringWidth(visMessage.c_str(), static_cast<int>(visMessage.length()));
 
     const float calculatedW = std::clamp(iconSpace + textWidth + rightPadding, 150.f, 1800.f);
