@@ -56,7 +56,7 @@ MiniaudioLibraryWrapper::MiniaudioLibraryWrapper(const LogCallback& logCallback,
     const auto backendResult { audio_driver::toBackend(audioDriver) };
 
     if (not backendResult.has_value()) {
-        throw std::runtime_error { std::format("Error initializing the audio engine: {}", backendResult.error()) };
+        throw std::runtime_error { backendResult.error() };
     }
 
     const std::array backendConfigs { ma_device_backend_config { .pVTable = backendResult.value(), .pConfig = nullptr } };

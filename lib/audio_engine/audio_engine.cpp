@@ -83,7 +83,7 @@ auto AudioEngine::probeDevices() -> std::expected<void, std::string> {
     auto audioDevicesResult { m_audioLibraryWrapper->probeDevices() };
 
     if (not audioDevicesResult.has_value()) {
-        return std::unexpected { std::format("Could not probe devices: {}\n", audioDevicesResult.error()) };
+        return std::unexpected { std::move(audioDevicesResult).error() };
     }
 
     // A stream would take only some of their channels
@@ -122,19 +122,19 @@ auto AudioEngine::startStream(std::optional<std::string> inputDeviceName,
         return std::unexpected { std::format("Buffer length {} is not allowed", bufferLength) };
     }
 
-    const auto inputResult { getDeviceSelection(inputDeviceName, audio_device::AudioDeviceType::Input, "input") };
+    const auto inputResult { getDeviceSelection(inputDeviceName, audio_device::AudioDeviceType::Input) };
 
     if (not inputResult.has_value()) {
         return std::unexpected { inputResult.error() };
     }
 
-    const auto outputResult { getDeviceSelection(outputDeviceName, audio_device::AudioDeviceType::Output, "output") };
+    const auto outputResult { getDeviceSelection(outputDeviceName, audio_device::AudioDeviceType::Output) };
 
     if (not outputResult.has_value()) {
         return std::unexpected { outputResult.error() };
     }
 
-    const auto loopbackResult { getDeviceSelection(loopbackDeviceName, audio_device::AudioDeviceType::Output, "loopback") };
+    const auto loopbackResult { getDeviceSelection(loopbackDeviceName, audio_device::AudioDeviceType::Output) };
 
     if (not loopbackResult.has_value()) {
         return std::unexpected { loopbackResult.error() };
@@ -147,7 +147,7 @@ auto AudioEngine::startStream(std::optional<std::string> inputDeviceName,
     auto streamParamsResult { audio_stream_params::makeAudioStreamParams(sampleRate, m_format, bufferLength, m_periodSize, input, output, loopback) };
 
     if (not streamParamsResult.has_value()) {
-        return std::unexpected { std::format("Error creating stream params: {}", streamParamsResult.error()) };
+        return std::unexpected { std::move(streamParamsResult).error() };
     }
 
     return replaceStream(std::move(streamParamsResult).value());
@@ -374,9 +374,7 @@ auto AudioEngine::process(const audio_buffer::AudioBuffer<float>& inputBuffer, a
     updateAudioStats(outputBuffer, m_outputAudioStats);
 }
 
-auto AudioEngine::getDeviceSelection(const std::optional<std::string>& deviceName,
-                                     const audio_device::AudioDeviceType deviceType,
-                                     const std::string_view label) const
+auto AudioEngine::getDeviceSelection(const std::optional<std::string>& deviceName, const audio_device::AudioDeviceType deviceType) const
                 -> std::expected<std::optional<audio_stream_params::DeviceSelection>, std::string> {
     if (not deviceName.has_value()) {
         return std::nullopt;
@@ -385,7 +383,7 @@ auto AudioEngine::getDeviceSelection(const std::optional<std::string>& deviceNam
     const auto deviceItrResult { getAudioDevice(deviceName.value(), deviceType) };
 
     if (not deviceItrResult.has_value()) {
-        return std::unexpected { std::format("Could not find {} device {}: {}", label, deviceName.value(), deviceItrResult.error()) };
+        return std::unexpected { deviceItrResult.error() };
     }
 
     const auto& device { *deviceItrResult.value()->get() };
@@ -464,14 +462,14 @@ auto makeAudioEngine(const audio_library_wrapper::LogCallback& logCallback, audi
         auto audioLibraryWrapper { makeDriverLibraryWrapper(logCallback, audioDriver, backendEvents) };
 
         if (not audioLibraryWrapper.has_value()) {
-            return std::unexpected { std::format("Error setting audio driver: {}", audioLibraryWrapper.error()) };
+            return std::unexpected { std::move(audioLibraryWrapper).error() };
         }
 
         // Output audio is always stereo: a mixer channel for each pair of output channels
         auto audioMixer { audio_mixer::makeAudioMixer<float>(AudioEngine::MAX_INPUT_CHANNELS, AudioEngine::MAX_OUTPUT_CHANNELS / 2) };
 
         if (not audioMixer.has_value()) {
-            return std::unexpected { std::format("Error creating audio mixer: {}", audioMixer.error()) };
+            return std::unexpected { std::move(audioMixer).error() };
         }
 
         return std::make_unique<AudioEngine>(logCallback, std::move(audioLibraryWrapper).value(), backendEvents, std::move(audioMixer).value());

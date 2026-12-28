@@ -118,6 +118,12 @@ TEST_F(AudioRecorderManagerTest, refusesToRecordWhenNothingIsRouted) {
     EXPECT_TRUE(recordedFiles(m_directory.path()).empty());
 }
 
+TEST_F(AudioRecorderManagerTest, forwardsTheErrorOfAFile) {
+    routeInputChannel();
+
+    EXPECT_EQ(startRecording(m_directory.path() / "missing"), std::unexpected { std::string { "Failed to initialize output file" } });
+}
+
 // The start of the recording is the same in the names of all its files, inputs and outputs
 TEST_F(AudioRecorderManagerTest, filesAreNamedAfterTheirStripAndTheStartOfTheRecording) {
     startDuplexStream();

@@ -10,6 +10,15 @@ namespace ats = async_task_scheduler;
 
 using namespace managers;
 
+// The UI gets the innermost error, with nothing added on its way through the engine and the managers
+TEST(AppController, forwardsTheErrorOfTheDriver) {
+    const auto scheduler { ats::makeAsyncTaskScheduler(NUMBER_OF_THREADS).value() };
+    const auto controller { makeAppController(*scheduler, static_cast<ae::audio_driver::AudioDriver>(55)) };
+
+    ASSERT_FALSE(controller.has_value());
+    EXPECT_EQ(controller.error(), "Audio driver unknown");
+}
+
 // A device that can't be found fails the open before the running stream is touched: the devices stay open
 TEST(AppController, failedOpenKeepsRunningDevices) {
     const auto scheduler { ats::makeAsyncTaskScheduler(NUMBER_OF_THREADS).value() };

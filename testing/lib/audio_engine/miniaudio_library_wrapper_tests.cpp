@@ -13,7 +13,7 @@ TEST(MiniaudioLibraryWrapperTests, makeAudioLibraryWrapper) {
                                    [] (auto, auto, auto) {}, static_cast<audio_driver::AudioDriver>(55), backendEvents) };
 
     ASSERT_FALSE(wrapperResult.has_value());
-    EXPECT_EQ(wrapperResult.error(), "Error initializing the audio engine: Audio driver unknown");
+    EXPECT_EQ(wrapperResult.error(), "Audio driver unknown");
 }
 
 // miniaudio's null backend has one device of each type

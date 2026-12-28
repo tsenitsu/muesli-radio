@@ -53,13 +53,13 @@ auto AudioRecorderManager::beginRecording(const ae::audio_format::AudioFormat fo
     auto inputRecorderResult { makeRecorder(ae::audio_device::AudioDeviceType::Input, inputChannelCount, sampleRate, format, path, timestamp) };
 
     if (not inputRecorderResult.has_value()) {
-        return std::unexpected { std::format("Could not create input audio recorder: {}", inputRecorderResult.error()) };
+        return std::unexpected { std::move(inputRecorderResult).error() };
     }
 
     auto outputRecorderResult { makeRecorder(ae::audio_device::AudioDeviceType::Output, outputChannelCount, sampleRate, format, path, timestamp) };
 
     if (not outputRecorderResult.has_value()) {
-        return std::unexpected { std::format("Could not create output audio recorder: {}", outputRecorderResult.error()) };
+        return std::unexpected { std::move(outputRecorderResult).error() };
     }
 
     auto inputRecorder { std::move(inputRecorderResult).value() };
@@ -73,7 +73,7 @@ auto AudioRecorderManager::beginRecording(const ae::audio_format::AudioFormat fo
     auto ringAudioBufferResult { ae::ring_audio_buffer::makeRingAudioBuffer<float>(inputChannelCount + outputChannelCount, sampleRate * RING_AUDIO_BUFFER_SECONDS) };
 
     if (not ringAudioBufferResult.has_value()) {
-        return std::unexpected { std::format("Could not create the recording ring audio buffer: {}", ringAudioBufferResult.error()) };
+        return std::unexpected { std::move(ringAudioBufferResult).error() };
     }
 
     auto ringAudioBuffer { std::move(ringAudioBufferResult).value() };

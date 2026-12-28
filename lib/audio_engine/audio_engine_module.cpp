@@ -135,10 +135,8 @@ protected:
     std::vector<std::unique_ptr<audio_buffer::AudioStats<float>>> m_outputAudioStats;
 
 private:
-    // Returns std::nullopt when deviceName holds no value. label is only used in the error message.
-    [[nodiscard]] auto getDeviceSelection(const std::optional<std::string>& deviceName,
-                                          audio_device::AudioDeviceType deviceType,
-                                          std::string_view label) const
+    // Returns std::nullopt when deviceName holds no value
+    [[nodiscard]] auto getDeviceSelection(const std::optional<std::string>& deviceName, audio_device::AudioDeviceType deviceType) const
                     -> std::expected<std::optional<audio_stream_params::DeviceSelection>, std::string>;
 
     // Builds the buffers for the new stream, then stops the running stream, swaps them in, starts the mixer and the levels

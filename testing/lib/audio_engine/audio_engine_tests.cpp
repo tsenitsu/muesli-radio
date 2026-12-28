@@ -149,6 +149,13 @@ TEST_F(AudioEngineTest, audioDriverForgetsDevices) {
     EXPECT_EQ(m_audioEngineMock.getAudioDevice("defaultInput", audio_device::AudioDeviceType::Input), std::unexpected { "Audio device not found" });
 }
 
+TEST_F(AudioEngineTest, probeDevicesForwardsTheError) {
+    EXPECT_CALL(m_audioEngineMock.audioLibraryWrapper(), probeDevices)
+        .WillOnce([] () { return std::unexpected { std::string { "No devices" } }; });
+
+    EXPECT_EQ(m_audioEngineMock.probeDevices(), std::unexpected { std::string { "No devices" } });
+}
+
 TEST_F(AudioEngineTest, audioDeviceSummaryList) {
     int callCount = 0;
 
@@ -229,9 +236,9 @@ TEST_F(AudioEngineTest, startStream) {
 
     EXPECT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, 2048, 96000), std::unexpected { std::string { "Sample rate 96000 is not allowed" } });
     EXPECT_EQ(m_audioEngineMock.startStream("input", "output", std::nullopt, 1234, 44100), std::unexpected { std::string { "Buffer length 1234 is not allowed" } });
-    EXPECT_EQ(m_audioEngineMock.startStream(std::nullopt, std::nullopt, std::nullopt, 2048, 44100), std::unexpected { std::string { "Error creating stream params: No devices provided" } });
-    EXPECT_EQ(m_audioEngineMock.startStream("input", std::nullopt, std::nullopt, 2048, 44100), std::unexpected { std::string { "Could not find input device input: Audio device not found" } });
-    EXPECT_EQ(m_audioEngineMock.startStream(std::nullopt, "output", std::nullopt, 2048, 44100), std::unexpected { std::string { "Could not find output device output: Audio device not found" } });
+    EXPECT_EQ(m_audioEngineMock.startStream(std::nullopt, std::nullopt, std::nullopt, 2048, 44100), std::unexpected { std::string { "No devices provided" } });
+    EXPECT_EQ(m_audioEngineMock.startStream("input", std::nullopt, std::nullopt, 2048, 44100), std::unexpected { std::string { "Audio device not found" } });
+    EXPECT_EQ(m_audioEngineMock.startStream(std::nullopt, "output", std::nullopt, 2048, 44100), std::unexpected { std::string { "Audio device not found" } });
 
     m_audioEngineMock.m_audioDevices.push_back(makeInputDevice());
     const auto inputChannels { m_audioEngineMock.m_audioDevices[0]->m_nativeDataFormats[0].m_maxChannels };

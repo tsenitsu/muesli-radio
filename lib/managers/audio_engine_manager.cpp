@@ -29,7 +29,7 @@ AudioEngineManager::AudioEngineManager(ats::AsyncTaskScheduler& scheduler, const
     }).get() };
 
     if (not engineMade.has_value()) {
-        throw std::runtime_error { std::string { std::format("Error creating audio engine: {}", engineMade.error()) } };
+        throw std::runtime_error { engineMade.error() };
     }
 }
 
