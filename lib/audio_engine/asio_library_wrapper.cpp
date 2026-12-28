@@ -882,7 +882,6 @@ auto AsioLibraryWrapper::refreshDeviceCache() -> void {
             continue;
 
         // One broken driver must not hide the others, so problems are logged and the driver skipped
-        // (unlike the miniaudio wrapper, which fails the whole probe).
         if (auto driverDevices { probeDriver(driver.value(), deviceId) }; driverDevices.has_value()) {
             std::ranges::move(driverDevices.value(), std::back_inserter(devices));
         } else {

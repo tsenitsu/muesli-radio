@@ -20,6 +20,28 @@ auto toMaDeviceType(const audio_stream_params::AudioStreamType streamType) -> ma
     std::unreachable();
 }
 
+// The device that deviceInfo describes, or why it can't be used
+auto probeDevice(ma_context& context, const ma_device_type maType, const audio_device::AudioDeviceType type, ma_device_info& deviceInfo)
+    -> std::expected<std::unique_ptr<const audio_device::AudioDevice>, std::string> {
+    if (ma_context_get_device_info(&context, maType, &deviceInfo.id, &deviceInfo) != MA_SUCCESS) {
+        return std::unexpected { "Can not retrieve device info" };
+    }
+
+    std::vector<audio_device::NativeDataFormat> formats {};
+
+    for (const auto [flags, format, minChannels, maxChannels, minSampleRate, maxSampleRate, channels, sampleRate]: std::span { deviceInfo.nativeDataFormats, deviceInfo.nativeDataFormatCount }) {
+        const auto formatResult { audio_format::toAudioFormat(format) };
+
+        if (not formatResult.has_value()) {
+            return std::unexpected { formatResult.error() };
+        }
+
+        formats.emplace_back(flags, formatResult.value(), minChannels, maxChannels, minSampleRate, maxSampleRate);
+    }
+
+    return audio_device::makeAudioDevice(audio_device::DeviceId { deviceInfo.id }, std::string { deviceInfo.name }, deviceInfo.isDefault, type, std::move(formats));
+}
+
 }
 
 MiniaudioLibraryWrapper::MiniaudioLibraryWrapper(const LogCallback& logCallback, const audio_driver::AudioDriver audioDriver, BackendEvents& backendEvents)
@@ -89,33 +111,12 @@ auto MiniaudioLibraryWrapper::probeDevices() -> std::expected<std::vector<std::u
              std::tuple { audio_device::AudioDeviceType::Output, ma_device_type_playback, "output", std::span { outputDevices, outputDeviceCount } },
              std::tuple { audio_device::AudioDeviceType::Input, ma_device_type_capture, "input", std::span { inputDevices, inputDeviceCount } } }) {
         for (auto& deviceInfo : deviceInfos) {
-            if (ma_context_get_device_info(&m_context, maType, &deviceInfo.id, &deviceInfo) != MA_SUCCESS) {
-                return std::unexpected { std::format("Can not retrieve device info for {} device {}", typeName, deviceInfo.name) };
+            // One broken device must not hide the others, so its problem is logged and the device skipped
+            if (auto device { probeDevice(m_context, maType, type, deviceInfo) }; device.has_value()) {
+                deviceList.emplace_back(std::move(device).value());
+            } else {
+                m_logCallback(logger::LogLevel::Warning, "Miniaudio", std::format("Skipping {} device {}: {}", typeName, deviceInfo.name, device.error()));
             }
-
-            std::vector<audio_device::NativeDataFormat> formats {};
-
-            for (const auto [flags, format, minChannels, maxChannels, minSampleRate, maxSampleRate, channels, sampleRate]: std::span { deviceInfo.nativeDataFormats, deviceInfo.nativeDataFormatCount }) {
-                const auto formatResult { audio_format::toAudioFormat(format) };
-
-                if (not formatResult.has_value()) {
-                    return std::unexpected { std::format("Unknown format for {} device {}", typeName, deviceInfo.name) };
-                }
-
-                formats.emplace_back(flags, formatResult.value(), minChannels, maxChannels, minSampleRate, maxSampleRate);
-            }
-
-            if (formats.empty()) {
-                return std::unexpected { std::format("No formats for {} device {}", typeName, deviceInfo.name) };
-            }
-
-            auto device { audio_device::makeAudioDevice(audio_device::DeviceId { deviceInfo.id }, std::string { deviceInfo.name }, deviceInfo.isDefault, type, std::move(formats)) };
-
-            if (not device.has_value()) {
-                return std::unexpected { std::move(device).error() };
-            }
-
-            deviceList.emplace_back(std::move(device).value());
         }
     }
 

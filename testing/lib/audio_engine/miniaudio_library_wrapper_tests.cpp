@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <miniaudio.h>
 
 import std;
 import audio_engine;
@@ -30,6 +31,29 @@ TEST(MiniaudioLibraryWrapperTests, probeDevices) {
     EXPECT_EQ(devices->at(0)->m_type, audio_device::AudioDeviceType::Output);
     EXPECT_EQ(devices->at(0)->m_deviceName, "NULL Playback Device");
     EXPECT_EQ(devices->at(1)->m_type, audio_device::AudioDeviceType::Input);
+    EXPECT_EQ(devices->at(1)->m_deviceName, "NULL Capture Device");
+}
+
+// The null backend lists a device without formats too, as miniaudio lists an ALSA device that can't be opened
+TEST(MiniaudioLibraryWrapperTests, probeDevicesSkipsABrokenDevice) {
+    static const auto listNullDevices { ma_device_backend_null->onContextEnumerateDevices };
+    ma_device_backend_null->onContextEnumerateDevices = [] (ma_context* context, const ma_enum_devices_callback_proc callback, void* userData) {
+        ma_device_info brokenDevice {};
+        brokenDevice.id.nullbackend = 1;
+        callback(ma_device_type_playback, &brokenDevice, userData);
+        return listNullDevices(context, callback, userData);
+    };
+
+    audio_library_wrapper::BackendEvents backendEvents {};
+    const auto wrapperResult { audio_library_wrapper::makeAudioLibraryWrapper<audio_library_wrapper::MiniaudioLibraryWrapper>(
+                                   [] (auto, auto, auto) {}, audio_driver::AudioDriver::Null, backendEvents) };
+    const auto devices { wrapperResult.value()->probeDevices() };
+
+    ma_device_backend_null->onContextEnumerateDevices = listNullDevices;
+
+    ASSERT_TRUE(devices.has_value()) << devices.error();
+    ASSERT_EQ(devices->size(), 2u);
+    EXPECT_EQ(devices->at(0)->m_deviceName, "NULL Playback Device");
     EXPECT_EQ(devices->at(1)->m_deviceName, "NULL Capture Device");
 }
 
