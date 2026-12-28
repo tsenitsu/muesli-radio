@@ -53,6 +53,14 @@ TEST(TimeUtils, fileNameTimestampHasNoColons) {
     EXPECT_EQ(utils::fileNameTimestamp(sys_days { 2026y / December / 9d } + 9h + 49min + 48s + 337ms), "2026-12-09T09-49-48Z");
 }
 
+TEST(FileUtils, sanitizeFileNameReplacesIllegalCharacters) {
+    EXPECT_EQ(utils::sanitizeFileName("\\/:*?\"<>|"), "_________");
+    EXPECT_EQ(utils::sanitizeFileName("Mic\t1\n"), "Mic_1_");
+
+    // The rest stays, characters outside ASCII too
+    EXPECT_EQ(utils::sanitizeFileName("Caf\xC3\xA9 (take 1.5)"), "Caf\xC3\xA9 (take 1.5)");
+}
+
 TEST(FileUtils, isSameFileNameIgnoresTheCase) {
     EXPECT_TRUE(utils::isSameFileName("Mic", "Mic"));
     EXPECT_TRUE(utils::isSameFileName("Mic", "mIC"));
@@ -60,6 +68,24 @@ TEST(FileUtils, isSameFileNameIgnoresTheCase) {
 
     // Both sanitized to Mic_1
     EXPECT_TRUE(utils::isSameFileName("Mic/1", "Mic:1"));
+}
+
+// U+00E9 is C3 A9 in UTF-8
+TEST(FileUtils, pathToUtf8EncodesNonAsciiCharacters) {
+    EXPECT_EQ(utils::pathToUtf8(std::filesystem::path { u"Caf\u00E9" }), "Caf\xC3\xA9");
+}
+
+TEST(FileUtils, pathFromUtf8DecodesNonAsciiCharacters) {
+    EXPECT_EQ(utils::pathFromUtf8("Caf\xC3\xA9"), std::filesystem::path { u"Caf\u00E9" });
+}
+
+TEST(FileUtils, truncateWithEllipsisShortensLongText) {
+    EXPECT_EQ(utils::truncateWithEllipsis("Speakers", 8), "Speakers");
+    EXPECT_EQ(utils::truncateWithEllipsis("Speakers", 7), "Spea...");
+    EXPECT_EQ(utils::truncateWithEllipsis("Speakers", 4), "S...");
+
+    // No room for a character and the ellipsis: the text stays whole
+    EXPECT_EQ(utils::truncateWithEllipsis("Speakers", 3), "Speakers");
 }
 
 TEST(Directories, userLogDirectoryIsAbsoluteAndNamedAfterTheApplication) {
