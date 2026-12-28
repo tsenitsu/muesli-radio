@@ -113,14 +113,6 @@ AppController::AppController(std::unique_ptr<LoggerManager> loggerManager, std::
     m_audioRecorderManager { std::move(audioRecorderManager) },
     m_sessionState {} {}
 
-auto AppController::allowedSampleRates() -> decltype(AudioEngineManager::allowedSampleRates()) {
-    return AudioEngineManager::allowedSampleRates();
-}
-
-auto AppController::allowedBufferLengths() -> decltype(AudioEngineManager::allowedBufferLengths()) {
-    return AudioEngineManager::allowedBufferLengths();
-}
-
 auto AppController::audioDriver() -> std::expected<ae::audio_driver::AudioDriver, std::string> {
     return m_audioEngineManager->audioDriver().get();
 }

@@ -1,6 +1,7 @@
 module audio_settings_manager;
 
 import dropdown;
+import audio_stream_params;
 
 namespace managers {
 
@@ -9,6 +10,8 @@ namespace {
 using ui::components::MenuItem;
 using ui::components::SettingsDropdown;
 using audio_engine::audio_device::AudioDeviceSummary;
+using audio_engine::audio_stream_params::ALLOWED_SAMPLE_RATES;
+using audio_engine::audio_stream_params::ALLOWED_BUFFER_LENGTHS;
 
 // The items of the menus, also shown as their selections: an item's id is its value's position in its list
 [[nodiscard]] auto driverItem(const unsigned int index) -> MenuItem {
@@ -16,11 +19,11 @@ using audio_engine::audio_device::AudioDeviceSummary;
 }
 
 [[nodiscard]] auto sampleRateItem(const unsigned int index) -> MenuItem {
-    return { index, std::format("{} Hz", AppController::allowedSampleRates()[index]) };
+    return { index, std::format("{} Hz", ALLOWED_SAMPLE_RATES[index]) };
 }
 
 [[nodiscard]] auto bufferLengthItem(const unsigned int index) -> MenuItem {
-    return { index, std::to_string(AppController::allowedBufferLengths()[index]) };
+    return { index, std::to_string(ALLOWED_BUFFER_LENGTHS[index]) };
 }
 
 // The first item of the device lists, which selects no device: the only item without channels
@@ -68,8 +71,8 @@ auto AudioSettingsManager::apply() -> bool {
             .m_inputDeviceName = m_pending.m_inputDevice.transform(deviceName),
             .m_outputDeviceName = m_pending.m_loopback ? std::nullopt : outputDeviceName,
             .m_loopbackDeviceName = m_pending.m_loopback ? outputDeviceName : std::nullopt,
-            .m_bufferLength = AppController::allowedBufferLengths()[m_pending.m_bufferLengthIndex],
-            .m_sampleRate = AppController::allowedSampleRates()[m_pending.m_sampleRateIndex] }) };
+            .m_bufferLength = ALLOWED_BUFFER_LENGTHS[m_pending.m_bufferLengthIndex],
+            .m_sampleRate = ALLOWED_SAMPLE_RATES[m_pending.m_sampleRateIndex] }) };
         not result.has_value()) {
         m_settingsDialog.postToast(result.error());
 
@@ -130,7 +133,7 @@ auto AudioSettingsManager::setupDriverDropdown(const audio_engine::audio_driver:
 
 auto AudioSettingsManager::setupSampleRateDropdown() -> void {
     m_settingsDialog.configureDropdown(SettingsDropdown::SampleRate,
-        [] { return ui::components::makeMenuItems(AppController::allowedSampleRates().size(), sampleRateItem); },
+        [] { return ui::components::makeMenuItems(ALLOWED_SAMPLE_RATES.size(), sampleRateItem); },
         [this](const unsigned int id, std::string_view) {
             m_pending.m_sampleRateIndex = id;
             return true;
@@ -188,7 +191,7 @@ auto AudioSettingsManager::setupDeviceDropdowns() -> void {
 
 auto AudioSettingsManager::setupBufferLengthDropdown() -> void {
     m_settingsDialog.configureDropdown(SettingsDropdown::BufferLength,
-        [] { return ui::components::makeMenuItems(AppController::allowedBufferLengths().size(), bufferLengthItem); },
+        [] { return ui::components::makeMenuItems(ALLOWED_BUFFER_LENGTHS.size(), bufferLengthItem); },
         [this](const unsigned int id, std::string_view) {
             m_pending.m_bufferLengthIndex = id;
             return true;

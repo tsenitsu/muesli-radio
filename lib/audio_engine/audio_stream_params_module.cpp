@@ -9,6 +9,9 @@ namespace audio_engine::audio_stream_params {
 export using BufferLength_t = unsigned int;
 export using PeriodSize_t = unsigned int;
 
+export constexpr std::array<audio_device::SampleRate_t, 2> ALLOWED_SAMPLE_RATES { 44100, 48000 };
+export constexpr std::array<BufferLength_t, 5> ALLOWED_BUFFER_LENGTHS { 1024, 2048, 4096, 8192, 16384 };
+
 export enum class AudioStreamType {
     Input,
     Output,

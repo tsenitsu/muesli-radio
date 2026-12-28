@@ -39,14 +39,6 @@ AudioEngineManager::~AudioEngineManager() {
     waitForAllTasks();
 }
 
-auto AudioEngineManager::allowedSampleRates() -> decltype(ae::AudioEngine::allowedSampleRates())& {
-    return ae::AudioEngine::allowedSampleRates();
-}
-
-auto AudioEngineManager::allowedBufferLengths() -> decltype(ae::AudioEngine::allowedBufferLengths())& {
-    return ae::AudioEngine::allowedBufferLengths();
-}
-
 auto AudioEngineManager::audioDriver() -> ats::Result<std::expected<ae::audio_driver::AudioDriver, std::string>> {
     return enqueue([this] () { return m_audioEngine->audioDriver(); });
 }

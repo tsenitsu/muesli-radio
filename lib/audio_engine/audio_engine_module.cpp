@@ -90,9 +90,6 @@ public:
     // nothing for a connection that isn't there
     auto disconnect(std::size_t connection) -> void;
 
-    [[nodiscard]] static auto allowedSampleRates() -> const auto& { return m_allowedSampleRates; }
-    [[nodiscard]] static auto allowedBufferLengths() -> const auto& { return m_allowedBufferLengths; }
-
     // A level for each channel of the stream, the peak of its last block, as many as the span holds
     auto inputLevels(std::span<float> inputLevels) const -> void;
     auto outputLevels(std::span<float> outputLevels) const -> void;
@@ -119,10 +116,8 @@ protected:
     // The audio callback: the device's buffers go through m_buffer
     auto process(const audio_buffer::AudioBuffer<float>& inputBuffer, audio_buffer::AudioBuffer<float>& outputBuffer) -> void;
 
-    static constexpr std::array<audio_device::SampleRate_t, 2> m_allowedSampleRates { 44100, 48000 };
     static constexpr auto m_format { audio_format::AudioFormat::Float32 };
     static constexpr auto m_periodSize   { audio_stream_params::PeriodSize_t { 3 } };
-    static constexpr std::array<const audio_stream_params::BufferLength_t, 5> m_allowedBufferLengths { 1024, 2048, 4096, 8192, 16384 };
     // How many rings connectOutput() can connect at once
     static constexpr std::size_t MAX_OUTPUT_CONNECTIONS { 4 };
 

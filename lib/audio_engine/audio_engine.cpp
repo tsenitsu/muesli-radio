@@ -219,11 +219,11 @@ auto AudioEngine::getAudioDevice(const std::string& deviceName, const audio_devi
 }
 
 auto AudioEngine::isSampleRateAllowed(const audio_device::SampleRate_t sampleRate) -> bool {
-    return std::ranges::find(m_allowedSampleRates, sampleRate) != std::ranges::end(m_allowedSampleRates);
+    return std::ranges::contains(audio_stream_params::ALLOWED_SAMPLE_RATES, sampleRate);
 }
 
 auto AudioEngine::isBufferLengthAllowed(const audio_stream_params::BufferLength_t bufferLength) -> bool {
-    return std::ranges::find(m_allowedBufferLengths, bufferLength) != std::ranges::end(m_allowedBufferLengths);
+    return std::ranges::contains(audio_stream_params::ALLOWED_BUFFER_LENGTHS, bufferLength);
 }
 
 auto AudioEngine::openStream() const -> bool {

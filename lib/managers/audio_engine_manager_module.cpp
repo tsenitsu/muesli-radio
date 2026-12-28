@@ -22,9 +22,6 @@ public:
                        ae::audio_driver::AudioDriver audioDriver);
     ~AudioEngineManager() override;
 
-    [[nodiscard]] static auto allowedSampleRates() -> decltype(ae::AudioEngine::allowedSampleRates())&;
-    [[nodiscard]] static auto allowedBufferLengths() -> decltype(ae::AudioEngine::allowedBufferLengths())&;
-
     [[nodiscard]] auto audioDriver(ae::audio_driver::AudioDriver newAudioDriver) -> ats::Result<std::expected<void, std::string>>;
     [[nodiscard]] auto audioDriver() -> ats::Result<std::expected<ae::audio_driver::AudioDriver, std::string>>;
 

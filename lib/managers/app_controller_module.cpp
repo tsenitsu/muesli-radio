@@ -61,9 +61,6 @@ public:
     AppController(std::unique_ptr<LoggerManager> loggerManager, std::unique_ptr<AudioEngineManager> audioEngineManager,
                   std::unique_ptr<AudioRecorderManager> audioRecorderManager);
 
-    [[nodiscard]] static auto allowedSampleRates() -> decltype(AudioEngineManager::allowedSampleRates());
-    [[nodiscard]] static auto allowedBufferLengths() -> decltype(AudioEngineManager::allowedBufferLengths());
-
     [[nodiscard]] auto audioDriver() -> std::expected<ae::audio_driver::AudioDriver, std::string>;
     // Stops the recording first. On failure the engine keeps its previous driver, otherwise no devices are open
     [[nodiscard]] auto audioDriver(ae::audio_driver::AudioDriver newAudioDriver) -> std::expected<void, std::string>;

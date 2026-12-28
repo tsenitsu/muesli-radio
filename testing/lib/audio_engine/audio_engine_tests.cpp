@@ -42,8 +42,6 @@ public:
     using AudioEngine::process;
     using AudioEngine::audioDeviceSummaryList;
 
-    using AudioEngine::m_allowedSampleRates;
-    using AudioEngine::m_allowedBufferLengths;
     using AudioEngine::m_audioDevices;
     using AudioEngine::m_audioLibraryWrapper;
     using AudioEngine::m_audioStreamParams;
@@ -181,7 +179,7 @@ TEST_F(AudioEngineTest, audioDeviceSummaryList) {
 }
 
 TEST_F(AudioEngineTest, isSampleRateAllowed) {
-    for (const auto sampleRate: m_audioEngineMock.m_allowedSampleRates) {
+    for (const auto sampleRate: audio_stream_params::ALLOWED_SAMPLE_RATES) {
         EXPECT_TRUE(m_audioEngineMock.isSampleRateAllowed(sampleRate));
     }
 
@@ -190,7 +188,7 @@ TEST_F(AudioEngineTest, isSampleRateAllowed) {
 }
 
 TEST_F(AudioEngineTest, isBufferLengthAllowed) {
-    for (const auto bufferLength: m_audioEngineMock.m_allowedBufferLengths) {
+    for (const auto bufferLength: audio_stream_params::ALLOWED_BUFFER_LENGTHS) {
         EXPECT_TRUE(m_audioEngineMock.isBufferLengthAllowed(bufferLength));
     }
 
